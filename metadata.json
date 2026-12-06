@@ -1,0 +1,6 @@
+{
+  "name": "DesireBoxx",
+  "description": "Buy, Sell, Create, Earn and Grow Globally. A global digital marketplace for website templates, source code, scripts, graphics, AI tools, and downloadable digital assets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
