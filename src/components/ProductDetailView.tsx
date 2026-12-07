@@ -1,8 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Heart, ShieldCheck, ShoppingBag, Star } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Heart, Palette, ShieldCheck, ShoppingBag, Star } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext.tsx';
 import type { ProductRecord } from '../types.ts';
 import { formatCurrency } from '../utils/commission.ts';
+import {
+  TEMPLATE_BACKDROP_OPTIONS,
+  resolveBackdropForGroup,
+  type TemplateBackdropId,
+} from '../utils/templateBackgrounds.ts';
 
 interface ReviewItem {
   id: number;
@@ -31,6 +36,7 @@ export const ProductDetailView: React.FC = () => {
   const [related, setRelated] = useState<ProductRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [backdropMode, setBackdropMode] = useState<TemplateBackdropId>('auto');
 
   useEffect(() => {
     if (!selectedProductSlug) return;
@@ -124,6 +130,8 @@ export const ProductDetailView: React.FC = () => {
       ? product.priceUsd * (1 - product.discountPercent / 100)
       : product.priceUsd;
 
+  const activeBackdrop = resolveBackdropForGroup(product.groupName, backdropMode);
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-12">
       <div className="flex items-center justify-between gap-4">
@@ -149,18 +157,60 @@ export const ProductDetailView: React.FC = () => {
 
       {/* Contiguous Purchase Module (PDP) */}
       <div className="grid lg:grid-cols-12 gap-8 items-start">
-        {/* Left: Product Visual & Description */}
-        <div className="lg:col-span-7 space-y-8">
+        {/* Left: Product Visual Framed in Interactive Template Design Background & Description */}
+        <div className="lg:col-span-7 space-y-6">
           <div
-            className="rounded-2xl border overflow-hidden"
-            style={{ backgroundColor: 'var(--dbx-surface)', borderColor: 'var(--dbx-border)' }}
+            className="rounded-2xl border overflow-hidden p-4 sm:p-6 space-y-4 transition-colors"
+            style={{
+              backgroundColor: activeBackdrop.frameBg,
+              backgroundImage: activeBackdrop.patternImage,
+              backgroundSize: activeBackdrop.patternSize,
+              borderColor: 'var(--dbx-border)',
+            }}
           >
-            <img
-              src={product.imageUrl}
-              alt={product.title}
-              referrerPolicy="no-referrer"
-              className="w-full aspect-[4/3] object-cover"
-            />
+            <div className="flex items-center justify-between text-xs" style={{ color: activeBackdrop.badgeText }}>
+              <span className="font-medium">Template Stage · {activeBackdrop.name}</span>
+              <span className="font-mono-num opacity-85">{activeBackdrop.tagline}</span>
+            </div>
+
+            <div className="rounded-xl overflow-hidden border" style={{ borderColor: 'rgba(255,255,255,0.2)' }}>
+              <img
+                src={product.imageUrl}
+                alt={product.title}
+                referrerPolicy="no-referrer"
+                className="w-full aspect-[4/3] object-cover"
+              />
+            </div>
+
+            {/* Interactive Template Design Background Switcher */}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span
+                className="inline-flex items-center gap-1.5 text-xs font-medium mr-1"
+                style={{ color: activeBackdrop.badgeText }}
+              >
+                <Palette className="w-3.5 h-3.5" />
+                <span>Stage Design:</span>
+              </span>
+              {TEMPLATE_BACKDROP_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setBackdropMode(opt.id)}
+                  className="px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors"
+                  style={
+                    backdropMode === opt.id
+                      ? { backgroundColor: 'var(--dbx-accent)', color: 'var(--dbx-accent-ink)' }
+                      : {
+                          backgroundColor: 'rgba(20, 20, 22, 0.55)',
+                          color: '#f3f4f6',
+                          border: '1px solid rgba(255,255,255,0.18)',
+                        }
+                  }
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div

@@ -3,12 +3,14 @@ import { Layers, ShoppingBag, Star } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext.tsx';
 import type { ProductRecord } from '../types.ts';
 import { formatCurrency } from '../utils/commission.ts';
+import { resolveBackdropForGroup, type TemplateBackdropId } from '../utils/templateBackgrounds.ts';
 
 interface ProductCardProps {
   product: ProductRecord;
+  backdropOverride?: TemplateBackdropId;
 }
 
-export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
+export const ProductCard: React.FC<ProductCardProps> = ({ product, backdropOverride = 'auto' }) => {
   const { navigate, addToCart, currency } = useMarketplace();
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -16,6 +18,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
     product.discountPercent > 0
       ? product.priceUsd * (1 - product.discountPercent / 100)
       : product.priceUsd;
+
+  const backdrop = resolveBackdropForGroup(product.groupName, backdropOverride);
 
   return (
     <article
@@ -25,29 +29,50 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
         borderColor: 'var(--dbx-border)',
       }}
     >
-      {/* Product 4:3 Image with resilient fallback */}
+      {/* Product 4:3 Visual framed inside its Category / Template Design Background */}
       <button
         type="button"
         onClick={() => navigate('product_detail', { productSlug: product.slug })}
-        className="relative aspect-[4/3] w-full overflow-hidden text-left cursor-pointer"
-        style={{ backgroundColor: 'var(--dbx-surface-alt)' }}
+        className="relative aspect-[4/3] w-full overflow-hidden text-left cursor-pointer p-2.5"
+        style={{
+          backgroundColor: backdrop.frameBg,
+          backgroundImage: backdrop.patternImage,
+          backgroundSize: backdrop.patternSize,
+        }}
       >
-        {!imgFailed && product.imageUrl ? (
-          <img
-            src={product.imageUrl}
-            alt={product.title}
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-          />
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center">
-            <Layers className="w-8 h-8 mb-2" style={{ color: 'var(--dbx-accent)' }} />
-            <span className="text-xs font-medium" style={{ color: 'var(--dbx-text-muted)' }}>
-              {product.categoryName}
-            </span>
+        <div
+          className="relative w-full h-full rounded-lg overflow-hidden border"
+          style={{ borderColor: 'rgba(255,255,255,0.16)' }}
+        >
+          {!imgFailed && product.imageUrl ? (
+            <img
+              src={product.imageUrl}
+              alt={product.title}
+              referrerPolicy="no-referrer"
+              onError={() => setImgFailed(true)}
+              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center">
+              <Layers className="w-8 h-8 mb-2" style={{ color: backdrop.accentLine }} />
+              <span className="text-xs font-medium" style={{ color: backdrop.badgeText }}>
+                {product.categoryName}
+              </span>
+            </div>
+          )}
+
+          {/* Bottom measured gradient scrim + subtle template design caption */}
+          <div
+            className="absolute inset-x-0 bottom-0 px-2.5 py-1.5 flex items-center justify-between text-[11px] font-medium"
+            style={{
+              background: 'linear-gradient(to top, rgba(12,12,14,0.82), rgba(12,12,14,0.0))',
+              color: '#f3f4f6',
+            }}
+          >
+            <span className="truncate">{backdrop.name}</span>
+            <span className="font-mono-num shrink-0 opacity-90">{product.fileFormat}</span>
           </div>
-        )}
+        </div>
       </button>
 
       {/* Card Body */}
@@ -108,7 +133,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
                 {product.reviewCount > 0 ? `${product.ratingAvg} (${product.reviewCount})` : 'New listing'}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{product.fileFormat}</span>
+              <span>{product.groupName}</span>
             </div>
           </div>
 

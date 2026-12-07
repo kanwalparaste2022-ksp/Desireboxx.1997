@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Film, Search, Sparkles, ShieldCheck, Globe2, Percent } from 'lucide-react';
+import { ArrowRight, Film, Palette, Search, Sparkles, ShieldCheck, Globe2, Percent } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext.tsx';
 import { ProductCard } from './ProductCard.tsx';
 import {
@@ -8,6 +8,12 @@ import {
   UI_TRANSLATIONS,
   filterAndSortProducts,
 } from '../utils/catalog.ts';
+import {
+  CATALOG_COLLECTIONS,
+  TEMPLATE_BACKDROPS,
+  TEMPLATE_BACKDROP_OPTIONS,
+  type TemplateBackdropId,
+} from '../utils/templateBackgrounds.ts';
 
 export const HomeMarketplace: React.FC = () => {
   const {
@@ -22,6 +28,8 @@ export const HomeMarketplace: React.FC = () => {
 
   const t = UI_TRANSLATIONS[language] ?? UI_TRANSLATIONS.en;
 
+  const [collectionId, setCollectionId] = useState<string>('all');
+  const [backdropMode, setBackdropMode] = useState<TemplateBackdropId>('auto');
   const [query, setQuery] = useState('');
   const [groupFilter, setGroupFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
@@ -34,15 +42,34 @@ export const HomeMarketplace: React.FC = () => {
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiMatches, setAiMatches] = useState<Array<{ slug: string; reason: string }>>([]);
 
+  const activeCollection = useMemo(
+    () => CATALOG_COLLECTIONS.find((c) => c.id === collectionId) ?? CATALOG_COLLECTIONS[0],
+    [collectionId]
+  );
+
   const filteredProducts = useMemo(() => {
     return filterAndSortProducts(products, {
       query,
       groupName: groupFilter || undefined,
+      allowedGroups: !groupFilter && activeCollection.groups.length > 0 ? activeCollection.groups : undefined,
       categorySlug: categoryFilter || undefined,
       sortBy,
       onlyFlashSale,
     });
-  }, [products, query, groupFilter, categoryFilter, sortBy, onlyFlashSale]);
+  }, [products, query, groupFilter, activeCollection, categoryFilter, sortBy, onlyFlashSale]);
+
+  const activeCanvasBackdrop =
+    backdropMode !== 'auto' ? TEMPLATE_BACKDROPS[backdropMode] : null;
+
+  const handleSelectCollection = (id: string) => {
+    setCollectionId(id);
+    setGroupFilter('');
+    setCategoryFilter('');
+    const found = CATALOG_COLLECTIONS.find((c) => c.id === id);
+    if (found) {
+      setBackdropMode(found.featuredBackdrop);
+    }
+  };
 
   const handleAiRecommend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,9 +172,7 @@ export const HomeMarketplace: React.FC = () => {
         </div>
 
         {/* Full-Width 4-Column KPI & Trust Strip Below Hero */}
-        <div
-          className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-4"
-        >
+        <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div
             className="p-5 rounded-xl border"
             style={{ backgroundColor: 'var(--dbx-surface)', borderColor: 'var(--dbx-border)' }}
@@ -210,15 +235,15 @@ export const HomeMarketplace: React.FC = () => {
         </div>
       </section>
 
-      {/* 2. Catalog Search, Smart Filters & AI Product Matcher */}
+      {/* 2. Catalog Collections, Template Background Studio & Product Explorer */}
       <section id="catalog-explorer" className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
             <h2 className="font-display text-2xl sm:text-3xl font-bold" style={{ color: 'var(--dbx-text)' }}>
-              Featured & Active Digital Assets
+              Specialized Catalogs & Template Designs
             </h2>
             <p className="text-sm mt-1" style={{ color: 'var(--dbx-text-muted)' }}>
-              Demo items are clearly marked as Demo Listings until independent creators publish new items.
+              Switch specialized asset catalogs or preview different template design backgrounds across listings.
             </p>
           </div>
 
@@ -231,6 +256,81 @@ export const HomeMarketplace: React.FC = () => {
             <span>Browse all 100 categories</span>
             <ArrowRight className="w-4 h-4" />
           </button>
+        </div>
+
+        {/* Interactive Catalog Track Switcher + Template Background Switcher */}
+        <div
+          className="p-4 sm:p-5 rounded-2xl border space-y-4 transition-colors"
+          style={{
+            backgroundColor: activeCanvasBackdrop ? activeCanvasBackdrop.frameBg : 'var(--dbx-surface)',
+            backgroundImage: activeCanvasBackdrop ? activeCanvasBackdrop.patternImage : undefined,
+            backgroundSize: activeCanvasBackdrop ? activeCanvasBackdrop.patternSize : undefined,
+            borderColor: 'var(--dbx-border)',
+          }}
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-2">
+              {CATALOG_COLLECTIONS.map((col) => {
+                const active = collectionId === col.id;
+                return (
+                  <button
+                    key={col.id}
+                    type="button"
+                    onClick={() => handleSelectCollection(col.id)}
+                    className="px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    style={
+                      active
+                        ? { backgroundColor: 'var(--dbx-accent)', color: 'var(--dbx-accent-ink)' }
+                        : {
+                            backgroundColor: 'var(--dbx-surface-alt)',
+                            color: 'var(--dbx-text)',
+                            border: '1px solid var(--dbx-border)',
+                          }
+                    }
+                  >
+                    {col.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <label className="flex items-center gap-2 text-xs shrink-0">
+              <Palette
+                className="w-4 h-4 shrink-0"
+                style={{ color: activeCanvasBackdrop ? activeCanvasBackdrop.accentLine : 'var(--dbx-accent)' }}
+              />
+              <span
+                className="font-medium whitespace-nowrap"
+                style={{ color: activeCanvasBackdrop ? activeCanvasBackdrop.badgeText : 'var(--dbx-text-muted)' }}
+              >
+                Template Background:
+              </span>
+              <select
+                aria-label="Select template design background"
+                value={backdropMode}
+                onChange={(e) => setBackdropMode(e.target.value as TemplateBackdropId)}
+                className="px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--dbx-surface)',
+                  borderColor: 'var(--dbx-border)',
+                  color: 'var(--dbx-text)',
+                }}
+              >
+                {TEMPLATE_BACKDROP_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id} className="bg-[#1f1f1f] text-white">
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <p
+            className="text-xs"
+            style={{ color: activeCanvasBackdrop ? activeCanvasBackdrop.badgeText : 'var(--dbx-text-muted)' }}
+          >
+            {activeCollection.description} Demo items are clearly marked as Demo Listings until independent creators publish new items.
+          </p>
         </div>
 
         {/* Search & Filter Controls */}
@@ -330,19 +430,19 @@ export const HomeMarketplace: React.FC = () => {
             <button
               type="button"
               onClick={() => setOnlyFlashSale(false)}
-              className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+              className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
               style={
                 !onlyFlashSale
                   ? { backgroundColor: 'var(--dbx-accent)', color: 'var(--dbx-accent-ink)' }
                   : { backgroundColor: 'var(--dbx-surface)', color: 'var(--dbx-text-muted)' }
               }
             >
-              All Listings ({products.length})
+              Showing ({filteredProducts.length})
             </button>
             <button
               type="button"
               onClick={() => setOnlyFlashSale(true)}
-              className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+              className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
               style={
                 onlyFlashSale
                   ? { backgroundColor: 'var(--dbx-accent)', color: 'var(--dbx-accent-ink)' }
@@ -351,7 +451,7 @@ export const HomeMarketplace: React.FC = () => {
             >
               Discounted & Flash Deals
             </button>
-            {(query || groupFilter || categoryFilter || onlyFlashSale) && (
+            {(query || groupFilter || categoryFilter || onlyFlashSale || collectionId !== 'all' || backdropMode !== 'auto') && (
               <button
                 type="button"
                 onClick={() => {
@@ -359,8 +459,10 @@ export const HomeMarketplace: React.FC = () => {
                   setGroupFilter('');
                   setCategoryFilter('');
                   setOnlyFlashSale(false);
+                  setCollectionId('all');
+                  setBackdropMode('auto');
                 }}
-                className="px-3 py-2 text-xs font-medium underline cursor-pointer"
+                className="px-3 py-2 text-xs font-medium underline cursor-pointer whitespace-nowrap shrink-0"
                 style={{ color: 'var(--dbx-text-muted)' }}
               >
                 Reset filters
@@ -471,6 +573,8 @@ export const HomeMarketplace: React.FC = () => {
                 setGroupFilter('');
                 setCategoryFilter('');
                 setOnlyFlashSale(false);
+                setCollectionId('all');
+                setBackdropMode('auto');
               }}
               className="px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer"
               style={{ backgroundColor: 'var(--dbx-accent)', color: 'var(--dbx-accent-ink)' }}
@@ -481,7 +585,11 @@ export const HomeMarketplace: React.FC = () => {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredProducts.map((product) => (
-              <ProductCard key={product.id} product={product} />
+              <ProductCard
+                key={product.id}
+                product={product}
+                backdropOverride={backdropMode}
+              />
             ))}
           </div>
         )}

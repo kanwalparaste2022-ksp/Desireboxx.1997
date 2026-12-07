@@ -119,20 +119,55 @@ export const GENERATED_ASSET_IMAGES = {
   aiAutomation: '/src/assets/images/category_ai_automation_1796525831023.jpg',
   globalCreators: '/src/assets/images/ad_global_creators_1796525830487.jpg',
   femalePresenter: '/src/assets/images/ad_female_presenter_1796526389826.jpg',
+  saasMinimal: '/src/assets/images/tpl_bg_saas_minimal_1796661270287.jpg',
+  mobileFintech: '/src/assets/images/tpl_bg_mobile_fintech_1796661271327.jpg',
+  editorialBrand: '/src/assets/images/tpl_bg_editorial_brand_1796661270901.jpg',
+  eduWorkbook: '/src/assets/images/tpl_bg_edu_workbook_1796661271375.jpg',
+  motionStudio: '/src/assets/images/tpl_bg_motion_studio_1796661271185.jpg',
+  architectureCad: '/src/assets/images/tpl_bg_architecture_cad_1796661272212.jpg',
 } as const;
 
-function pickBannerForGroup(group: string): string {
+export function pickBannerForGroup(group: string, categoryNumber = 1): string {
   switch (group) {
     case 'Web & UI Templates':
+      return categoryNumber % 2 === 0
+        ? GENERATED_ASSET_IMAGES.saasMinimal
+        : GENERATED_ASSET_IMAGES.webTemplates;
     case 'Mobile & Cross-Platform':
-      return GENERATED_ASSET_IMAGES.webTemplates;
+      return GENERATED_ASSET_IMAGES.mobileFintech;
     case 'Code, Scripts & Systems':
-    case 'Business & Enterprise Software':
       return GENERATED_ASSET_IMAGES.codeSoftware;
+    case 'Business & Enterprise Software':
+      return categoryNumber % 2 === 0
+        ? GENERATED_ASSET_IMAGES.saasMinimal
+        : GENERATED_ASSET_IMAGES.codeSoftware;
     case 'AI & Automation':
       return GENERATED_ASSET_IMAGES.aiAutomation;
+    case 'Branding & Graphic Design':
+      return GENERATED_ASSET_IMAGES.editorialBrand;
+    case 'Presentations & Documents':
+      return categoryNumber % 2 === 0
+        ? GENERATED_ASSET_IMAGES.editorialBrand
+        : GENERATED_ASSET_IMAGES.saasMinimal;
+    case 'Productivity & Planners':
+      return GENERATED_ASSET_IMAGES.eduWorkbook;
+    case 'Education & Learning':
+      return GENERATED_ASSET_IMAGES.eduWorkbook;
+    case 'Visual Media, 3D & CAD':
+      return categoryNumber % 2 === 0
+        ? GENERATED_ASSET_IMAGES.architectureCad
+        : GENERATED_ASSET_IMAGES.graphics3d;
+    case 'Video, Motion & Audio':
+      return GENERATED_ASSET_IMAGES.motionStudio;
+    case 'Photography & Creative Tools':
+      return categoryNumber % 2 === 0
+        ? GENERATED_ASSET_IMAGES.editorialBrand
+        : GENERATED_ASSET_IMAGES.motionStudio;
+    case 'Gaming, Web3 & Growth':
     default:
-      return GENERATED_ASSET_IMAGES.graphics3d;
+      return categoryNumber % 2 === 0
+        ? GENERATED_ASSET_IMAGES.mobileFintech
+        : GENERATED_ASSET_IMAGES.graphics3d;
   }
 }
 
@@ -150,7 +185,7 @@ export const ALL_100_CATEGORIES: CategorySpec[] = RAW_100_CATEGORIES.map((item, 
   name: item.name,
   groupName: item.group,
   description: `Curated digital downloads, source packages, and commercial-ready assets in ${item.name}. Target marketplace capacity: 100 verified listings.`,
-  bannerImage: pickBannerForGroup(item.group),
+  bannerImage: pickBannerForGroup(item.group, idx + 1),
   targetListings: 100,
 }));
 
@@ -298,6 +333,7 @@ export interface SearchFilterOptions {
   query?: string;
   categorySlug?: string;
   groupName?: string;
+  allowedGroups?: string[];
   minPrice?: number;
   maxPrice?: number;
   sortBy?: 'featured' | 'price_asc' | 'price_desc' | 'rating' | 'newest';
@@ -331,6 +367,9 @@ export function filterAndSortProducts<
     }
     if (opts.categorySlug && item.categorySlug !== opts.categorySlug) return false;
     if (opts.groupName && item.groupName !== opts.groupName) return false;
+    if (opts.allowedGroups && opts.allowedGroups.length > 0 && (!item.groupName || !opts.allowedGroups.includes(item.groupName))) {
+      return false;
+    }
     if (opts.onlyFeatured && !item.isFeatured) return false;
     if (opts.onlyFlashSale && !item.isFlashSale) return false;
     const price = effectivePrice(item);

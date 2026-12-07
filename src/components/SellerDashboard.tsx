@@ -3,6 +3,7 @@ import { BarChart3, Edit3, PlusCircle, Ticket, Wallet } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext.tsx';
 import { formatCurrency } from '../utils/commission.ts';
 import { GENERATED_ASSET_IMAGES } from '../utils/catalog.ts';
+import { SELLER_COVER_PRESETS } from '../utils/templateBackgrounds.ts';
 
 interface SellerOverviewData {
   metrics: {
@@ -453,17 +454,18 @@ export const SellerDashboard: React.FC = () => {
               </select>
             </div>
             <div className="space-y-1">
-              <label className="block text-xs font-medium" style={{ color: 'var(--dbx-text-muted)' }}>Cover Visual Preset</label>
+              <label className="block text-xs font-medium" style={{ color: 'var(--dbx-text-muted)' }}>Cover Visual & Background Preset</label>
               <select
                 value={imageUrl}
                 onChange={(e) => setImageUrl(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg border text-sm bg-transparent"
                 style={{ borderColor: 'var(--dbx-border)', color: 'var(--dbx-text)' }}
               >
-                <option value={GENERATED_ASSET_IMAGES.webTemplates} className="bg-[#1f1f1f] text-white">Web & UI Templates Showcase</option>
-                <option value={GENERATED_ASSET_IMAGES.codeSoftware} className="bg-[#1f1f1f] text-white">Source Code & Software Studio</option>
-                <option value={GENERATED_ASSET_IMAGES.graphics3d} className="bg-[#1f1f1f] text-white">Branding, Print & 3D Art</option>
-                <option value={GENERATED_ASSET_IMAGES.aiAutomation} className="bg-[#1f1f1f] text-white">AI & Automation Systems</option>
+                {SELLER_COVER_PRESETS.map((preset) => (
+                  <option key={preset.url} value={preset.url} className="bg-[#1f1f1f] text-white">
+                    {preset.label} ({preset.styleTag})
+                  </option>
+                ))}
               </select>
             </div>
           </div>
