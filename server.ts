@@ -2256,4 +2256,8 @@ async function startServer() {
   });
 }
 
-startServer();
+startServer();app.get("/health", (req, res) => {
+    res.status(200).send("OK");
+    });
+
+
