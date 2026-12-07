@@ -2231,7 +2231,9 @@ app.post('/api/ad/voiceover', async (req: Request, res: Response) => {
     res.status(503).json({ error: err?.message || 'Unable to generate voiceover.' });
   }
 });
-
+app.get("/health", (_req, res) => {
+    res.status(200).send("OK");
+    });
 // ---------- VITE DEV / STATIC PRODUCTION ENTRY ----------
 async function startServer() {
   const PORT = Number(process.env.PORT || 3000);
@@ -2256,8 +2258,4 @@ async function startServer() {
   });
 }
 
-startServer();app.get("/health", (req, res) => {
-    res.status(200).send("OK");
-    });
-
-
+startServer();
