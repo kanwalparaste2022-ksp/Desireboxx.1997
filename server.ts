@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import express, { Request, Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +28,7 @@ import {
   generateTwoFactorOtp,
   hashPassword,
   signSessionToken,
+  timingSafeStringEqual,
   verifyPassword,
 } from './src/lib/auth-crypto.ts';
 import {
@@ -35,7 +37,24 @@ import {
   requireAdmin,
   requireAuth,
   requireSeller,
+  upsertOAuthDbUser,
 } from './src/middleware/auth.ts';
+import {
+  OAUTH_SESSION_COOKIE_NAME,
+  STATE_COOKIE_NAME,
+  checkRateLimit,
+  consumeOAuthState,
+  createOAuthState,
+  deleteOAuthSession,
+  getAppUrl,
+  getGoogleCallbackUrl,
+  getOAuthSession,
+  isAllowedRequestOrigin,
+  isGoogleOAuthConfigured,
+  parseCookies,
+  renderOAuthCallbackHtml,
+  saveOAuthSession,
+} from './src/lib/oauth.ts';
 import {
   createRazorpayOrder,
   createStripePaymentIntent,
@@ -56,6 +75,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '5mb' }));
 
 // Initialize Gemini client lazily on server
@@ -505,13 +525,259 @@ app.patch('/api/auth/profile', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
+// ---------- GOOGLE OAUTH 2.0 (IFRAME-SAFE POPUP + CLOUD SQL SYNC) ----------
+const OAUTH_STATE_COOKIE_OPTS = {
+  httpOnly: true,
+  secure: true,
+  sameSite: 'none' as const,
+  path: '/',
+};
+
+const OAUTH_SESSION_COOKIE_OPTS = {
+  httpOnly: true,
+  secure: true,
+  sameSite: 'none' as const,
+  path: '/',
+};
+
+function buildGoogleAuthorizeUrl(): { url: string; nonce: string } | null {
+  const clientId = process.env['GOOGLE_CLIENT_ID']?.trim();
+  const clientSecret = process.env['GOOGLE_CLIENT_SECRET']?.trim();
+  if (!clientId || !clientSecret) return null;
+
+  const { state, nonce, codeChallenge } = createOAuthState();
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: getGoogleCallbackUrl(),
+    response_type: 'code',
+    scope: 'openid profile email',
+    state,
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
+    access_type: 'offline',
+    prompt: 'select_account',
+  });
+  return {
+    url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+    nonce,
+  };
+}
+
+app.get('/api/auth/google/status', (_req, res) => {
+  res.json({
+    configured: isGoogleOAuthConfigured(),
+    callbackUrl: getGoogleCallbackUrl(),
+    altCallbackUrl: `${getAppUrl()}/auth/callback`,
+  });
+});
+
+app.get('/api/auth/google/url', (_req, res) => {
+  const result = buildGoogleAuthorizeUrl();
+  if (!result) {
+    return res.status(503).json({
+      error: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not configured in Settings > Secrets yet.',
+    });
+  }
+  res.cookie(STATE_COOKIE_NAME, result.nonce, {
+    ...OAUTH_STATE_COOKIE_OPTS,
+    maxAge: 10 * 60 * 1000,
+  });
+  return res.json({ url: result.url });
+});
+
+app.get('/auth/google', (_req, res) => {
+  const result = buildGoogleAuthorizeUrl();
+  if (!result) {
+    return res
+      .status(503)
+      .type('html')
+      .send(
+        renderOAuthCallbackHtml(
+          false,
+          'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not configured in Settings > Secrets yet.',
+        ),
+      );
+  }
+  res.cookie(STATE_COOKIE_NAME, result.nonce, {
+    ...OAUTH_STATE_COOKIE_OPTS,
+    maxAge: 10 * 60 * 1000,
+  });
+  return res.redirect(result.url);
+});
+
+app.get(
+  ['/auth/google/callback', '/auth/google/callback/', '/auth/callback', '/auth/callback/'],
+  async (req, res) => {
+    const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
+    const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
+    const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
+    const cookies = parseCookies(req.headers.cookie);
+    const stateNonce = cookies[STATE_COOKIE_NAME];
+
+    res.clearCookie(STATE_COOKIE_NAME, OAUTH_STATE_COOKIE_OPTS);
+
+    const stateCheck = consumeOAuthState(state, stateNonce);
+    if (error || !code || !stateCheck.valid) {
+      return res
+        .status(400)
+        .type('html')
+        .send(renderOAuthCallbackHtml(false, error || 'Invalid or expired OAuth state'));
+    }
+
+    try {
+      await ensureSeeded();
+      const clientId = process.env['GOOGLE_CLIENT_ID']?.trim() || '';
+      const clientSecret = process.env['GOOGLE_CLIENT_SECRET']?.trim() || '';
+      if (!clientId || !clientSecret) {
+        throw new Error('Google OAuth client credentials are missing on the server.');
+      }
+
+      const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          client_id: clientId,
+          client_secret: clientSecret,
+          code,
+          code_verifier: stateCheck.codeVerifier,
+          redirect_uri: getGoogleCallbackUrl(),
+        }),
+      });
+
+      const tokenData = (await tokenResp.json()) as {
+        access_token?: string;
+        error?: string;
+        error_description?: string;
+      };
+      if (!tokenResp.ok || !tokenData.access_token) {
+        throw new Error(tokenData.error_description || tokenData.error || 'Token exchange failed');
+      }
+
+      const userInfoResp = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+        headers: {
+          Authorization: `Bearer ${tokenData.access_token}`,
+        },
+      });
+      const profile = (await userInfoResp.json()) as {
+        sub?: string;
+        email?: string;
+        email_verified?: boolean;
+        name?: string;
+        picture?: string;
+      };
+      if (!userInfoResp.ok || !profile.sub || !profile.email) {
+        throw new Error('Unable to retrieve verified Google profile.');
+      }
+      if (profile.email_verified === false) {
+        throw new Error('Google account email must be verified.');
+      }
+
+      const dbUser = await upsertOAuthDbUser({
+        uid: `google_${profile.sub}`,
+        email: profile.email,
+        name: profile.name,
+        avatarUrl: profile.picture,
+      });
+
+      if (dbUser.isSuspended) {
+        return res
+          .status(403)
+          .type('html')
+          .send(renderOAuthCallbackHtml(false, 'This account has been suspended by administration.'));
+      }
+
+      const sessionId = crypto.randomBytes(32).toString('hex');
+      saveOAuthSession(sessionId, { uid: dbUser.uid, email: dbUser.email });
+      res.cookie(OAUTH_SESSION_COOKIE_NAME, sessionId, {
+        ...OAUTH_SESSION_COOKIE_OPTS,
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      });
+
+      return res
+        .type('html')
+        .send(
+          renderOAuthCallbackHtml(
+            true,
+            undefined,
+            dbUser.role === 'admin' ? '/admin' : '/',
+          ),
+        );
+    } catch (err) {
+      console.error('Google OAuth callback error:', err);
+      return res
+        .status(500)
+        .type('html')
+        .send(renderOAuthCallbackHtml(false, 'Google OAuth sign-in failed'));
+    }
+  },
+);
+
+app.get('/api/auth/oauth/status', (req, res) => {
+  const cookies = parseCookies(req.headers.cookie);
+  const session = getOAuthSession(cookies[OAUTH_SESSION_COOKIE_NAME]);
+  res.json({ connected: Boolean(session) });
+});
+
+app.post('/api/auth/oauth/exchange', async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    return res.status(403).json({ error: 'Forbidden origin' });
+  }
+  try {
+    const cookies = parseCookies(req.headers.cookie);
+    const sid = cookies[OAUTH_SESSION_COOKIE_NAME];
+    const session = getOAuthSession(sid);
+    if (!session) {
+      return res.status(401).json({ error: 'No active OAuth session.' });
+    }
+    const found = await db.select().from(users).where(eq(users.uid, session.uid)).limit(1);
+    if (found.length === 0) {
+      deleteOAuthSession(sid);
+      return res.status(401).json({ error: 'Account not found.' });
+    }
+    const dbUser = found[0];
+    if (dbUser.isSuspended) {
+      return res.status(403).json({ error: 'This account has been suspended.' });
+    }
+
+    const unreadRows = await db
+      .select({ value: sql<number>`count(*)::int` })
+      .from(notifications)
+      .where(and(eq(notifications.userId, dbUser.id), eq(notifications.isRead, false)));
+
+    const token = signSessionToken(dbUser.uid, dbUser.email);
+    return res.json({
+      token,
+      user: sanitizeUser(dbUser),
+      unreadNotifications: unreadRows[0]?.value ?? 0,
+    });
+  } catch (err) {
+    console.error('OAuth session exchange error:', err);
+    return res.status(500).json({ error: 'Unable to exchange OAuth session.' });
+  }
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  if (req.headers.origin && !isAllowedRequestOrigin(req.headers.origin)) {
+    return res.status(403).json({ error: 'Forbidden origin' });
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const sid = cookies[OAUTH_SESSION_COOKIE_NAME];
+  deleteOAuthSession(sid);
+  res.clearCookie(OAUTH_SESSION_COOKIE_NAME, OAUTH_SESSION_COOKIE_OPTS);
+  return res.json({ ok: true });
+});
+
 // First-run Admin Claim & Admin Passcode Login (per securecoder-persona)
 app.get('/api/admin/claim-status', async (_req, res) => {
   try {
     const settings = await getSettingsRow();
     const envPasscodeSet = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
     const claimed = envPasscodeSet || Boolean(settings.adminPasscodeHash);
-    res.json({ claimed, envManaged: envPasscodeSet });
+    res.json({ claimed, envManaged: envPasscodeSet, ownerEmail: OWNER_ADMIN_EMAIL });
   } catch (err) {
     console.error('Admin claim status failed:', err);
     res.status(500).json({ error: 'Unable to check admin status.' });
@@ -520,6 +786,14 @@ app.get('/api/admin/claim-status', async (_req, res) => {
 
 app.post('/api/admin/claim', async (req, res) => {
   try {
+    const ipKey = `admin_claim:${req.ip || 'unknown'}`;
+    const limit = checkRateLimit(ipKey, 10, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      return res.status(429).json({
+        error: `Too many admin setup attempts. Please wait ${limit.retryAfterSeconds}s and try again.`,
+      });
+    }
+
     const settings = await getSettingsRow();
     if (process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0) {
       return res.status(403).json({ error: 'Admin passcode is managed via server environment configuration.' });
@@ -580,6 +854,14 @@ app.post('/api/admin/claim', async (req, res) => {
 
 app.post('/api/admin/login', async (req, res) => {
   try {
+    const ipKey = `admin_login:${req.ip || 'unknown'}`;
+    const limit = checkRateLimit(ipKey, 10, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      return res.status(429).json({
+        error: `Too many failed admin login attempts. Please wait ${limit.retryAfterSeconds}s before retrying.`,
+      });
+    }
+
     const settings = await getSettingsRow();
     const passcode = String(req.body?.passcode || '');
     if (!passcode) {
@@ -588,36 +870,100 @@ app.post('/api/admin/login', async (req, res) => {
     const envPass = process.env.ADMIN_PASSCODE?.trim();
     let valid = false;
     if (envPass) {
-      valid = passcode === envPass;
+      valid = timingSafeStringEqual(passcode, envPass);
     } else if (settings.adminPasscodeHash) {
       valid = verifyPassword(passcode, settings.adminPasscodeHash);
     }
     if (!valid) {
+      await db.insert(fraudEvents).values({
+        eventType: 'failed_admin_passcode_attempt',
+        severity: 'medium',
+        details: `Invalid Owner/Admin passcode attempt from IP ${req.ip || 'unknown'}`,
+      });
       return res.status(401).json({ error: 'Invalid Owner/Admin passcode.' });
     }
 
     const existingAdmins = await db.select().from(users).where(eq(users.role, 'admin')).limit(1);
     let adminUser = existingAdmins[0];
     if (!adminUser) {
-      const [u] = await db
-        .insert(users)
-        .values({
-          uid: `adm_${generateShortCode('DBX').toLowerCase()}`,
-          email: OWNER_ADMIN_EMAIL,
-          name: 'DesireBoxx Owner',
-          role: 'admin',
-          emailVerified: true,
-          kycStatus: 'verified',
-          referralCode: generateShortCode('ADM'),
-        })
-        .returning();
-      adminUser = u;
+      const ownerMatch = await db
+        .select()
+        .from(users)
+        .where(eq(users.email, OWNER_ADMIN_EMAIL.toLowerCase()))
+        .limit(1);
+      if (ownerMatch.length > 0) {
+        const [promoted] = await db
+          .update(users)
+          .set({ role: 'admin', emailVerified: true, kycStatus: 'verified' })
+          .where(eq(users.id, ownerMatch[0].id))
+          .returning();
+        adminUser = promoted;
+      } else {
+        const [u] = await db
+          .insert(users)
+          .values({
+            uid: `adm_${generateShortCode('DBX').toLowerCase()}`,
+            email: OWNER_ADMIN_EMAIL,
+            name: 'DesireBoxx Owner',
+            role: 'admin',
+            emailVerified: true,
+            kycStatus: 'verified',
+            referralCode: generateShortCode('ADM'),
+          })
+          .returning();
+        adminUser = u;
+      }
     }
+    if (adminUser.isSuspended) {
+      return res.status(403).json({ error: 'This admin account is suspended.' });
+    }
+
     const token = signSessionToken(adminUser.uid, adminUser.email);
     res.json({ token, user: sanitizeUser(adminUser) });
   } catch (err) {
     console.error('Admin login failed:', err);
     res.status(500).json({ error: 'Admin login failed.' });
+  }
+});
+
+app.post('/api/admin/passcode', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    if (process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0) {
+      return res.status(403).json({
+        error: 'Admin passcode is managed via the ADMIN_PASSCODE environment secret and cannot be overwritten from the UI.',
+      });
+    }
+    const schema = z.object({
+      currentPasscode: z.string().optional(),
+      newPasscode: z.string().min(8, 'New admin passcode must be at least 8 characters.').max(128),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid passcode request.' });
+    }
+
+    const settings = await getSettingsRow();
+    if (settings.adminPasscodeHash) {
+      if (!parsed.data.currentPasscode || !verifyPassword(parsed.data.currentPasscode, settings.adminPasscodeHash)) {
+        return res.status(401).json({ error: 'Current admin passcode is incorrect.' });
+      }
+    }
+
+    const nextHash = hashPassword(parsed.data.newPasscode);
+    await db
+      .update(platformSettings)
+      .set({ adminPasscodeHash: nextHash, updatedAt: new Date() })
+      .where(eq(platformSettings.id, settings.id));
+
+    await db
+      .update(users)
+      .set({ passwordHash: nextHash })
+      .where(eq(users.id, req.dbUser!.id));
+
+    res.json({ ok: true, message: 'Owner/Admin passcode updated securely.' });
+  } catch (err) {
+    console.error('Admin passcode rotation failed:', err);
+    res.status(500).json({ error: 'Unable to update admin passcode.' });
   }
 });
 
@@ -2241,7 +2587,7 @@ async function startServer() {
   if (process.env.NODE_ENV === 'production') {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
+    app.get(/.*/, (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   } else {

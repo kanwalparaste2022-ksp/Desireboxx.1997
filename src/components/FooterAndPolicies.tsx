@@ -79,7 +79,7 @@ export const PoliciesView: React.FC = () => {
 };
 
 export const Footer: React.FC = () => {
-  const { navigate } = useMarketplace();
+  const { navigate, user } = useMarketplace();
   return (
     <footer
       className="no-print border-t mt-16"
@@ -108,9 +108,21 @@ export const Footer: React.FC = () => {
         <div className="space-y-2">
           <p className="font-semibold text-sm" style={{ color: 'var(--dbx-text)' }}>Dashboards</p>
           <ul className="space-y-1.5" style={{ color: 'var(--dbx-text-muted)' }}>
-            <li><button type="button" onClick={() => navigate('buyer_dashboard')} className="hover:underline cursor-pointer">Buyer Dashboard</button></li>
-            <li><button type="button" onClick={() => navigate('seller_dashboard')} className="hover:underline cursor-pointer">Seller Studio</button></li>
-            <li><button type="button" onClick={() => navigate('admin_dashboard')} className="hover:underline cursor-pointer">Owner / Admin Panel</button></li>
+            <li><button type="button" onClick={() => navigate(user ? 'buyer_dashboard' : 'auth', { authTab: 'login' })} className="hover:underline cursor-pointer">Buyer Dashboard</button></li>
+            <li><button type="button" onClick={() => navigate(user ? 'seller_dashboard' : 'auth', { authTab: 'register' })} className="hover:underline cursor-pointer">Seller Studio</button></li>
+            <li>
+              <button
+                type="button"
+                onClick={() =>
+                  user?.role === 'admin'
+                    ? navigate('admin_dashboard')
+                    : navigate('auth', { authTab: 'admin' })
+                }
+                className="hover:underline cursor-pointer"
+              >
+                Admin Passcode Login
+              </button>
+            </li>
           </ul>
         </div>
 

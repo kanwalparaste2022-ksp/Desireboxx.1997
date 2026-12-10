@@ -74,6 +74,11 @@ export const AdminDashboard: React.FC = () => {
   const [taxRate, setTaxRate] = useState('0');
   const [bannerText, setBannerText] = useState('');
 
+  // Admin Passcode Rotation
+  const [currentPasscode, setCurrentPasscode] = useState('');
+  const [newPasscode, setNewPasscode] = useState('');
+  const [passcodeSaving, setPasscodeSaving] = useState(false);
+
   const loadAdmin = useCallback(async () => {
     const token = getToken();
     if (!token || user?.role !== 'admin') return;
@@ -107,15 +112,15 @@ export const AdminDashboard: React.FC = () => {
           Owner / Admin Authorization Required
         </h1>
         <p className="text-sm" style={{ color: 'var(--dbx-text-muted)' }}>
-          Sign in with the Owner email or claim the Owner/Admin passcode in Account Access.
+          Sign in with the Owner email or use your Owner/Admin Passcode in Account Access.
         </p>
         <button
           type="button"
-          onClick={() => navigate('auth')}
+          onClick={() => navigate('auth', { authTab: 'admin' })}
           className="px-5 py-2.5 rounded-lg text-sm font-semibold cursor-pointer"
           style={{ backgroundColor: 'var(--dbx-accent)', color: 'var(--dbx-accent-ink)' }}
         >
-          Go to Owner / Admin Sign-In
+          Go to Admin Passcode Login
         </button>
       </div>
     );
@@ -190,6 +195,31 @@ export const AdminDashboard: React.FC = () => {
     if (res.ok) {
       showToast('Commission & CMS settings saved!');
       await Promise.all([loadAdmin(), reloadCatalog()]);
+    }
+  };
+
+  const handleUpdateAdminPasscode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasscodeSaving(true);
+    try {
+      const res = await fetch('/api/admin/passcode', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          currentPasscode: currentPasscode || undefined,
+          newPasscode,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(body.error || 'Unable to update admin passcode.');
+        return;
+      }
+      setCurrentPasscode('');
+      setNewPasscode('');
+      showToast('Owner/Admin passcode updated securely.');
+    } finally {
+      setPasscodeSaving(false);
     }
   };
 
@@ -560,21 +590,72 @@ export const AdminDashboard: React.FC = () => {
                 </button>
               </form>
 
-              <div className="p-6 rounded-2xl border space-y-3" style={{ backgroundColor: 'var(--dbx-surface)', borderColor: 'var(--dbx-border)' }}>
-                <h3 className="font-display text-lg font-bold" style={{ color: 'var(--dbx-text)' }}>
-                  Payment Gateway Integration Status
-                </h3>
-                {data?.gateways.map((g) => (
-                  <div key={g.id} className="p-3 rounded-xl border flex justify-between items-center text-xs" style={{ backgroundColor: 'var(--dbx-surface-alt)', borderColor: 'var(--dbx-border)' }}>
-                    <div>
-                      <p className="font-semibold" style={{ color: 'var(--dbx-text)' }}>{g.name}</p>
-                      <p style={{ color: 'var(--dbx-text-muted)' }}>{g.regions} · {g.disclosure}</p>
+              <div className="space-y-6">
+                <div className="p-6 rounded-2xl border space-y-3" style={{ backgroundColor: 'var(--dbx-surface)', borderColor: 'var(--dbx-border)' }}>
+                  <h3 className="font-display text-lg font-bold" style={{ color: 'var(--dbx-text)' }}>
+                    Payment Gateway Integration Status
+                  </h3>
+                  {data?.gateways.map((g) => (
+                    <div key={g.id} className="p-3 rounded-xl border flex justify-between items-center text-xs" style={{ backgroundColor: 'var(--dbx-surface-alt)', borderColor: 'var(--dbx-border)' }}>
+                      <div>
+                        <p className="font-semibold" style={{ color: 'var(--dbx-text)' }}>{g.name}</p>
+                        <p style={{ color: 'var(--dbx-text-muted)' }}>{g.regions} · {g.disclosure}</p>
+                      </div>
+                      <span className="font-semibold shrink-0" style={{ color: g.configured ? 'var(--dbx-accent)' : 'var(--dbx-text-muted)' }}>
+                        {g.configured ? 'Configured' : 'Awaiting Key'}
+                      </span>
                     </div>
-                    <span className="font-semibold shrink-0" style={{ color: g.configured ? 'var(--dbx-accent)' : 'var(--dbx-text-muted)' }}>
-                      {g.configured ? 'Configured' : 'Awaiting Key'}
-                    </span>
+                  ))}
+                </div>
+
+                <form onSubmit={handleUpdateAdminPasscode} className="p-6 rounded-2xl border space-y-4" style={{ backgroundColor: 'var(--dbx-surface)', borderColor: 'var(--dbx-border)' }}>
+                  <h3 className="font-display text-lg font-bold" style={{ color: 'var(--dbx-text)' }}>
+                    Owner / Admin Passcode Security
+                  </h3>
+                  <p className="text-xs" style={{ color: 'var(--dbx-text-muted)' }}>
+                    Rotate your Owner/Admin login passcode (min 8 characters). If ADMIN_PASSCODE is configured in server secrets, update it there instead.
+                  </p>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label htmlFor="rotate-current-passcode" className="block text-xs" style={{ color: 'var(--dbx-text-muted)' }}>
+                        Current Passcode
+                      </label>
+                      <input
+                        id="rotate-current-passcode"
+                        type="password"
+                        value={currentPasscode}
+                        onChange={(e) => setCurrentPasscode(e.target.value)}
+                        placeholder="If already set"
+                        className="w-full px-3 py-2 rounded-lg border text-sm bg-transparent"
+                        style={{ borderColor: 'var(--dbx-border)', color: 'var(--dbx-text)' }}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="rotate-new-passcode" className="block text-xs" style={{ color: 'var(--dbx-text-muted)' }}>
+                        New Admin Passcode
+                      </label>
+                      <input
+                        id="rotate-new-passcode"
+                        type="password"
+                        required
+                        minLength={8}
+                        value={newPasscode}
+                        onChange={(e) => setNewPasscode(e.target.value)}
+                        placeholder="Min 8 characters"
+                        className="w-full px-3 py-2 rounded-lg border text-sm bg-transparent"
+                        style={{ borderColor: 'var(--dbx-border)', color: 'var(--dbx-text)' }}
+                      />
+                    </div>
                   </div>
-                ))}
+                  <button
+                    type="submit"
+                    disabled={passcodeSaving}
+                    className="px-5 py-2.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60"
+                    style={{ backgroundColor: 'var(--dbx-accent)', color: 'var(--dbx-accent-ink)' }}
+                  >
+                    {passcodeSaving ? 'Updating Passcode...' : 'Update Admin Passcode'}
+                  </button>
+                </form>
               </div>
             </div>
           )}

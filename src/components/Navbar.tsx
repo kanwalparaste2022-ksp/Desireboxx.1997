@@ -251,7 +251,7 @@ export const Navbar: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-4">
-              {user && (
+              {user ? (
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -293,6 +293,18 @@ export const Navbar: React.FC = () => {
                     Logout
                   </button>
                 </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    navigate('auth', { authTab: 'admin' });
+                  }}
+                  className="hover:underline whitespace-nowrap shrink-0 cursor-pointer font-semibold"
+                  style={{ color: 'var(--dbx-accent)' }}
+                >
+                  Admin Passcode Login
+                </button>
               )}
 
               <label className="flex items-center gap-1.5">
@@ -386,6 +398,18 @@ export const Navbar: React.FC = () => {
                 style={{ borderColor: 'var(--dbx-border)', color: 'var(--dbx-text)' }}
               >
                 Seller Dashboard
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  if (user?.role === 'admin') navigate('admin_dashboard');
+                  else navigate('auth', { authTab: 'admin' });
+                }}
+                className="col-span-2 text-left px-3 py-2.5 rounded-lg border font-semibold"
+                style={{ borderColor: 'var(--dbx-accent)', color: 'var(--dbx-accent)' }}
+              >
+                {user?.role === 'admin' ? 'Owner / Admin Panel' : 'Admin Passcode Login'}
               </button>
             </div>
 

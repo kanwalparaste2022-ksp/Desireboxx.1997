@@ -11,12 +11,26 @@ import type {
 } from '../types.ts';
 import type { CurrencyCode } from '../utils/commission.ts';
 import type { LanguageCode } from '../utils/catalog.ts';
+import { isTrustedOAuthOrigin } from '../utils/oauthOrigin.ts';
+
+export type AuthTabId = 'login' | 'register' | 'recovery' | 'admin';
+
+export interface GoogleOAuthStatus {
+  configured: boolean;
+  callbackUrl: string;
+  altCallbackUrl?: string;
+}
 
 interface MarketplaceContextValue {
   view: AppView;
+  authInitialTab: AuthTabId;
+  setAuthInitialTab: (tab: AuthTabId) => void;
   selectedCategorySlug: string | null;
   selectedProductSlug: string | null;
-  navigate: (view: AppView, opts?: { categorySlug?: string; productSlug?: string }) => void;
+  navigate: (
+    view: AppView,
+    opts?: { categorySlug?: string; productSlug?: string; authTab?: AuthTabId }
+  ) => void;
 
   theme: ThemeId;
   setTheme: (t: ThemeId) => void;
@@ -27,6 +41,7 @@ interface MarketplaceContextValue {
 
   user: UserProfile | null;
   authLoading: boolean;
+  googleOAuthStatus: GoogleOAuthStatus | null;
   unreadNotifications: number;
   getToken: () => string | null;
   setSessionToken: (token: string | null, user: UserProfile | null) => void;
@@ -55,6 +70,7 @@ const MarketplaceContext = createContext<MarketplaceContextValue | null>(null);
 
 export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [view, setView] = useState<AppView>('home');
+  const [authInitialTab, setAuthInitialTab] = useState<AuthTabId>('login');
   const [selectedCategorySlug, setSelectedCategorySlug] = useState<string | null>(null);
   const [selectedProductSlug, setSelectedProductSlug] = useState<string | null>(null);
 
@@ -64,8 +80,11 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   // Auth token stored strictly in React memory (never localStorage)
   const tokenRef = useRef<string | null>(null);
+  const oauthPopupRef = useRef<Window | null>(null);
+  const oauthPollRef = useRef<number | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(false);
+  const [googleOAuthStatus, setGoogleOAuthStatus] = useState<GoogleOAuthStatus | null>(null);
   const [unreadNotifications, setUnreadNotifications] = useState<number>(0);
 
   const [publicSettings, setPublicSettings] = useState<PublicSettings | null>(null);
@@ -99,7 +118,11 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, [setTheme]);
 
   const navigate = useCallback(
-    (nextView: AppView, opts?: { categorySlug?: string; productSlug?: string }) => {
+    (
+      nextView: AppView,
+      opts?: { categorySlug?: string; productSlug?: string; authTab?: AuthTabId }
+    ) => {
+      if (opts?.authTab) setAuthInitialTab(opts.authTab);
       setView(nextView);
       if (opts?.categorySlug !== undefined) setSelectedCategorySlug(opts.categorySlug);
       if (opts?.productSlug !== undefined) setSelectedProductSlug(opts.productSlug);
@@ -126,23 +149,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   }, []);
 
-  useEffect(() => {
-    reloadCatalog();
-    // Respect query param deep-links for SEO URLs
-    const params = new URLSearchParams(window.location.search);
-    const cat = params.get('category');
-    const prod = params.get('product');
-    if (prod) {
-      setSelectedProductSlug(prod);
-      setView('product_detail');
-    } else if (cat) {
-      setSelectedCategorySlug(cat);
-      setView('category_detail');
-    }
-  }, [reloadCatalog]);
-
-  const getToken = useCallback(() => tokenRef.current, []);
-
   const setSessionToken = useCallback((token: string | null, nextUser: UserProfile | null) => {
     tokenRef.current = token;
     setUser(nextUser);
@@ -151,6 +157,114 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       setLanguage(nextUser.preferredLanguage || 'en');
     }
   }, []);
+
+  const exchangeOAuthCookieSession = useCallback(
+    async (navigateOnSuccess = true): Promise<boolean> => {
+      try {
+        const res = await fetch('/api/auth/oauth/exchange', {
+          method: 'POST',
+          credentials: 'include',
+        });
+        if (!res.ok) return false;
+        const data = (await res.json()) as {
+          token: string;
+          user: UserProfile;
+          unreadNotifications?: number;
+        };
+        setSessionToken(data.token, data.user);
+        setUnreadNotifications(data.unreadNotifications ?? 0);
+        if (navigateOnSuccess) {
+          showToast(`Signed in as ${data.user.name}`);
+          if (data.user.role === 'admin') setView('admin_dashboard');
+          else if (data.user.role === 'seller') setView('seller_dashboard');
+          else setView('buyer_dashboard');
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [setSessionToken, showToast]
+  );
+
+  useEffect(() => {
+    reloadCatalog();
+
+    fetch('/api/auth/google/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: GoogleOAuthStatus | null) => {
+        if (d) setGoogleOAuthStatus(d);
+      })
+      .catch(() => {});
+
+    // Check URL deep-links (/admin, ?tab=admin, ?category=, ?product=)
+    const params = new URLSearchParams(window.location.search);
+    const pathname = window.location.pathname.toLowerCase();
+    const cat = params.get('category');
+    const prod = params.get('product');
+    const tabParam = params.get('tab');
+    const viewParam = params.get('view');
+
+    const wantsAdminAuth =
+      pathname === '/admin' ||
+      pathname === '/admin/' ||
+      tabParam === 'admin' ||
+      viewParam === 'admin_dashboard';
+
+    if (prod) {
+      setSelectedProductSlug(prod);
+      setView('product_detail');
+    } else if (cat) {
+      setSelectedCategorySlug(cat);
+      setView('category_detail');
+    } else if (wantsAdminAuth) {
+      setAuthInitialTab('admin');
+      setView('auth');
+    }
+
+    // Restore server OAuth cookie session silently if one is active
+    fetch('/api/auth/oauth/status', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(async (status: { connected?: boolean } | null) => {
+        if (status?.connected) {
+          await exchangeOAuthCookieSession(wantsAdminAuth);
+        }
+      })
+      .catch(() => {});
+  }, [reloadCatalog, exchangeOAuthCookieSession]);
+
+  const stopOAuthPolling = useCallback(() => {
+    if (oauthPollRef.current !== null) {
+      window.clearInterval(oauthPollRef.current);
+      oauthPollRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleMessage = async (event: MessageEvent) => {
+      if (!isTrustedOAuthOrigin(event.origin)) return;
+      if (!oauthPopupRef.current || event.source !== oauthPopupRef.current) return;
+
+      if (event.data?.type === 'OAUTH_AUTH_SUCCESS') {
+        stopOAuthPolling();
+        oauthPopupRef.current = null;
+        await exchangeOAuthCookieSession(true);
+        setAuthLoading(false);
+      } else if (event.data?.type === 'OAUTH_AUTH_ERROR') {
+        stopOAuthPolling();
+        oauthPopupRef.current = null;
+        setAuthLoading(false);
+        showToast(event.data.error || 'Google authentication failed.');
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      stopOAuthPolling();
+    };
+  }, [exchangeOAuthCookieSession, showToast, stopOAuthPolling]);
+
+  const getToken = useCallback(() => tokenRef.current, []);
 
   const refreshProfile = useCallback(async () => {
     if (!tokenRef.current) return;
@@ -171,6 +285,47 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const signInWithGoogle = useCallback(async () => {
     setAuthLoading(true);
     try {
+      // 1. Prefer server Google OAuth 2.0 popup flow when GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET are configured
+      const statusRes = await fetch('/api/auth/google/status');
+      const statusData = statusRes.ok
+        ? ((await statusRes.json()) as GoogleOAuthStatus)
+        : null;
+      if (statusData) setGoogleOAuthStatus(statusData);
+
+      if (statusData?.configured) {
+        const urlRes = await fetch('/api/auth/google/url', { credentials: 'include' });
+        if (!urlRes.ok) {
+          const errData = await urlRes.json().catch(() => ({}));
+          throw new Error(errData.error || 'Unable to start Google OAuth.');
+        }
+        const { url } = (await urlRes.json()) as { url: string };
+        const popup = window.open(url, 'desireboxx_google_oauth', 'width=560,height=680');
+        if (!popup) {
+          setAuthLoading(false);
+          showToast('Please allow popups for this site to connect your Google account.');
+          return;
+        }
+        oauthPopupRef.current = popup;
+        stopOAuthPolling();
+        oauthPollRef.current = window.setInterval(async () => {
+          if (!popup.closed) return;
+          stopOAuthPolling();
+          oauthPopupRef.current = null;
+          setAuthLoading(false);
+          try {
+            const checkRes = await fetch('/api/auth/oauth/status', { credentials: 'include' });
+            if (checkRes.ok) {
+              const { connected } = (await checkRes.json()) as { connected: boolean };
+              if (connected) await exchangeOAuthCookieSession(true);
+            }
+          } catch {
+            // Ignore transient close check error
+          }
+        }, 500);
+        return;
+      }
+
+      // 2. Fallback to Firebase Google Popup Sign-In
       const cred = await signInWithPopup(auth, googleAuthProvider);
       const idToken = await cred.user.getIdToken();
       tokenRef.current = idToken;
@@ -191,21 +346,26 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       } else {
         setView('buyer_dashboard');
       }
-    } catch (err: any) {
-      showToast(err?.message || 'Google Sign-In failed.');
-    } finally {
       setAuthLoading(false);
+    } catch (err: any) {
+      setAuthLoading(false);
+      showToast(err?.message || 'Google Sign-In failed.');
     }
-  }, [showToast]);
+  }, [exchangeOAuthCookieSession, showToast, stopOAuthPolling]);
 
   const logout = useCallback(async () => {
     tokenRef.current = null;
     setUser(null);
     setUnreadNotifications(0);
     try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+    } catch {
+      // Ignore network errors during logout
+    }
+    try {
       await signOut(auth);
     } catch {
-      // Ignore if signed in via email/password session
+      // Ignore if signed in via email/password or passcode session
     }
     setView('home');
     showToast('Signed out of DesireBoxx.');
@@ -235,6 +395,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     <MarketplaceContext.Provider
       value={{
         view,
+        authInitialTab,
+        setAuthInitialTab,
         selectedCategorySlug,
         selectedProductSlug,
         navigate,
@@ -246,6 +408,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         setLanguage,
         user,
         authLoading,
+        googleOAuthStatus,
         unreadNotifications,
         getToken,
         setSessionToken,

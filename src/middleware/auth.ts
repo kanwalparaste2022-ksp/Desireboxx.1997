@@ -31,25 +31,34 @@ export interface AuthRequest extends Request {
   dbUser?: DbUserRecord;
 }
 
-export async function getOrCreateFirebaseDbUser(params: {
+export async function upsertOAuthDbUser(params: {
   uid: string;
   email: string;
   name?: string;
   avatarUrl?: string;
 }): Promise<DbUserRecord> {
-  const emailLower = params.email.toLowerCase();
-  const defaultRole = emailLower === OWNER_ADMIN_EMAIL.toLowerCase() ? 'admin' : 'buyer';
+  const emailLower = params.email.trim().toLowerCase();
+  const isOwner = emailLower === OWNER_ADMIN_EMAIL.toLowerCase();
+  const defaultRole = isOwner ? 'admin' : 'buyer';
   const existing = await db.select().from(users).where(eq(users.email, emailLower)).limit(1);
 
   if (existing.length > 0) {
     const record = existing[0];
-    if (record.uid !== params.uid || (emailLower === OWNER_ADMIN_EMAIL.toLowerCase() && record.role !== 'admin')) {
+    const nextRole = isOwner ? 'admin' : record.role;
+    const nextKyc = isOwner ? 'verified' : record.kycStatus;
+    if (
+      !record.emailVerified ||
+      record.role !== nextRole ||
+      record.kycStatus !== nextKyc ||
+      (params.avatarUrl && !record.avatarUrl)
+    ) {
       const updated = await db
         .update(users)
         .set({
-          uid: params.uid,
           emailVerified: true,
-          role: emailLower === OWNER_ADMIN_EMAIL.toLowerCase() ? 'admin' : record.role,
+          role: nextRole,
+          kycStatus: nextKyc,
+          avatarUrl: record.avatarUrl || params.avatarUrl || null,
         })
         .where(eq(users.id, record.id))
         .returning();
@@ -63,7 +72,7 @@ export async function getOrCreateFirebaseDbUser(params: {
     .values({
       uid: params.uid,
       email: emailLower,
-      name: params.name || emailLower.split('@')[0],
+      name: params.name?.trim() || emailLower.split('@')[0],
       role: defaultRole,
       avatarUrl: params.avatarUrl || null,
       emailVerified: true,
@@ -72,12 +81,18 @@ export async function getOrCreateFirebaseDbUser(params: {
     })
     .onConflictDoUpdate({
       target: users.uid,
-      set: { email: emailLower },
+      set: {
+        email: emailLower,
+        emailVerified: true,
+        role: defaultRole,
+      },
     })
     .returning();
 
   return inserted[0];
 }
+
+export const getOrCreateFirebaseDbUser = upsertOAuthDbUser;
 
 export const requireAuth = async (req: AuthRequest, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;

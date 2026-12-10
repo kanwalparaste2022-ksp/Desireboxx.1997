@@ -1,11 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext.tsx';
 
 export const AuthView: React.FC = () => {
-  const { signInWithGoogle, authLoading, setSessionToken, navigate, showToast } = useMarketplace();
+  const {
+    authInitialTab,
+    signInWithGoogle,
+    authLoading,
+    googleOAuthStatus,
+    setSessionToken,
+    navigate,
+    showToast,
+  } = useMarketplace();
 
-  const [tab, setTab] = useState<'login' | 'register' | 'recovery' | 'admin'>('login');
+  const [tab, setTab] = useState<'login' | 'register' | 'recovery' | 'admin'>(authInitialTab);
 
   // Login state
   const [loginEmail, setLoginEmail] = useState('');
@@ -33,21 +41,33 @@ export const AuthView: React.FC = () => {
   const [recHint, setRecHint] = useState<string | null>(null);
 
   // Admin Claim / Sign-In state
-  const [adminClaimed, setAdminClaimed] = useState<boolean>(true);
+  const [adminClaimed, setAdminClaimed] = useState<boolean>(false);
+  const [adminEnvManaged, setAdminEnvManaged] = useState<boolean>(false);
+  const [adminStatusLoaded, setAdminStatusLoaded] = useState<boolean>(false);
   const [adminName, setAdminName] = useState('DesireBoxx Owner');
   const [adminEmail, setAdminEmail] = useState('kanwalparaste2022@gmail.com');
   const [adminPasscode, setAdminPasscode] = useState('');
+  const [showAdminPasscode, setShowAdminPasscode] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    setTab(authInitialTab);
+  }, [authInitialTab]);
+
+  useEffect(() => {
     fetch('/api/admin/claim-status')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d) setAdminClaimed(Boolean(d.claimed));
+        if (d) {
+          setAdminClaimed(Boolean(d.claimed));
+          setAdminEnvManaged(Boolean(d.envManaged));
+          if (d.ownerEmail) setAdminEmail(d.ownerEmail);
+        }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setAdminStatusLoaded(true));
   }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -211,20 +231,27 @@ export const AuthView: React.FC = () => {
         </div>
 
         {/* Google Sign-In */}
-        <button
-          type="button"
-          onClick={signInWithGoogle}
-          disabled={authLoading}
-          className="w-full py-2.5 px-4 rounded-lg border text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer hover:opacity-90"
-          style={{
-            backgroundColor: 'var(--dbx-surface-alt)',
-            borderColor: 'var(--dbx-border)',
-            color: 'var(--dbx-text)',
-          }}
-        >
-          <ShieldCheck className="w-4 h-4" style={{ color: 'var(--dbx-accent)' }} />
-          <span>{authLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
-        </button>
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={signInWithGoogle}
+            disabled={authLoading}
+            className="w-full py-2.5 px-4 rounded-lg border text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer hover:opacity-90"
+            style={{
+              backgroundColor: 'var(--dbx-surface-alt)',
+              borderColor: 'var(--dbx-border)',
+              color: 'var(--dbx-text)',
+            }}
+          >
+            <ShieldCheck className="w-4 h-4" style={{ color: 'var(--dbx-accent)' }} />
+            <span>{authLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
+          </button>
+          {googleOAuthStatus && googleOAuthStatus.configured && (
+            <p className="text-[11px] text-center" style={{ color: 'var(--dbx-text-muted)' }}>
+              Google OAuth 2.0 ready · Owner account enters Admin Panel directly
+            </p>
+          )}
+        </div>
 
         {/* Tabs */}
         <div className="flex flex-wrap gap-1 p-1 rounded-lg" style={{ backgroundColor: 'var(--dbx-surface-alt)' }}>
@@ -555,19 +582,41 @@ export const AuthView: React.FC = () => {
 
         {tab === 'admin' && (
           <form onSubmit={handleAdminSubmit} className="space-y-4">
-            <p className="text-xs" style={{ color: 'var(--dbx-text-muted)' }}>
-              {adminClaimed
-                ? 'Sign in with your Owner/Admin passcode (or use Google Sign-In with the owner email).'
-                : 'First-run Owner setup: claim your admin passcode below to lock and initialize the Owner/Admin dashboard.'}
-            </p>
+            <div
+              className="p-3.5 rounded-xl border flex items-start gap-2.5 text-xs"
+              style={{
+                backgroundColor: 'var(--dbx-surface-alt)',
+                borderColor: 'var(--dbx-border)',
+                color: 'var(--dbx-text-muted)',
+              }}
+            >
+              <KeyRound className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--dbx-accent)' }} />
+              <div className="space-y-1">
+                <p className="font-semibold" style={{ color: 'var(--dbx-text)' }}>
+                  {!adminStatusLoaded
+                    ? 'Checking Admin Passcode Status...'
+                    : adminEnvManaged
+                    ? 'Server-Managed Admin Passcode Active'
+                    : adminClaimed
+                    ? 'Owner / Admin Passcode Login'
+                    : 'First-Run Owner Passcode Setup'}
+                </p>
+                <p>
+                  {adminClaimed
+                    ? 'Enter your Owner/Admin passcode below (or sign in via Google using the registered owner email).'
+                    : 'Create an Owner/Admin passcode (min 8 characters) to lock and initialize the DesireBoxx Administration Dashboard.'}
+                </p>
+              </div>
+            </div>
 
-            {!adminClaimed && (
+            {!adminClaimed && adminStatusLoaded && (
               <div className="grid sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="block text-xs font-medium" style={{ color: 'var(--dbx-text-muted)' }}>
+                  <label htmlFor="admin-owner-name" className="block text-xs font-medium" style={{ color: 'var(--dbx-text-muted)' }}>
                     Owner Name
                   </label>
                   <input
+                    id="admin-owner-name"
                     type="text"
                     required
                     value={adminName}
@@ -577,10 +626,11 @@ export const AuthView: React.FC = () => {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-xs font-medium" style={{ color: 'var(--dbx-text-muted)' }}>
+                  <label htmlFor="admin-owner-email" className="block text-xs font-medium" style={{ color: 'var(--dbx-text-muted)' }}>
                     Owner Email
                   </label>
                   <input
+                    id="admin-owner-email"
                     type="email"
                     required
                     value={adminEmail}
@@ -593,28 +643,45 @@ export const AuthView: React.FC = () => {
             )}
 
             <div className="space-y-1">
-              <label className="block text-xs font-medium" style={{ color: 'var(--dbx-text-muted)' }}>
+              <label htmlFor="admin-passcode-input" className="block text-xs font-medium" style={{ color: 'var(--dbx-text-muted)' }}>
                 {adminClaimed ? 'Admin Passcode' : 'Create Admin Passcode (min 8 chars)'}
               </label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={adminPasscode}
-                onChange={(e) => setAdminPasscode(e.target.value)}
-                placeholder="••••••••"
-                className="w-full px-3 py-2.5 rounded-lg border text-sm bg-transparent"
-                style={{ borderColor: 'var(--dbx-border)', color: 'var(--dbx-text)' }}
-              />
+              <div className="relative">
+                <input
+                  id="admin-passcode-input"
+                  type={showAdminPasscode ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  autoComplete={adminClaimed ? 'current-password' : 'new-password'}
+                  value={adminPasscode}
+                  onChange={(e) => setAdminPasscode(e.target.value)}
+                  placeholder="Enter admin passcode (min 8 chars)"
+                  className="w-full pl-3 pr-10 py-2.5 rounded-lg border text-sm bg-transparent"
+                  style={{ borderColor: 'var(--dbx-border)', color: 'var(--dbx-text)' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowAdminPasscode((v) => !v)}
+                  aria-label={showAdminPasscode ? 'Hide admin passcode' : 'Show admin passcode'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded cursor-pointer hover:opacity-80"
+                  style={{ color: 'var(--dbx-text-muted)' }}
+                >
+                  {showAdminPasscode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             <button
               type="submit"
-              disabled={submitting}
-              className="w-full py-2.5 rounded-lg text-sm font-semibold cursor-pointer"
+              disabled={submitting || !adminStatusLoaded}
+              className="w-full py-2.5 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60"
               style={{ backgroundColor: 'var(--dbx-accent)', color: 'var(--dbx-accent-ink)' }}
             >
-              {adminClaimed ? 'Access Owner Dashboard' : 'Claim & Initialize Owner Dashboard'}
+              {submitting
+                ? 'Verifying Passcode...'
+                : adminClaimed
+                ? 'Access Owner Dashboard'
+                : 'Claim & Initialize Owner Dashboard'}
             </button>
           </form>
         )}

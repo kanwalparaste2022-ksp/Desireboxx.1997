@@ -6,10 +6,11 @@ var __export = (target, all) => {
 
 // server.ts
 import "dotenv/config";
+import crypto4 from "node:crypto";
 import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, desc, eq as eq2, ne, sql } from "drizzle-orm";
+import { and, desc, eq as eq3, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { GoogleGenAI, Type } from "@google/genai";
 
@@ -274,7 +275,7 @@ var pool = createPool();
 var db = drizzle(pool, { schema: schema_exports });
 
 // src/db/seed.ts
-import { count } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 
 // src/utils/catalog.ts
 var RAW_100_CATEGORIES = [
@@ -386,20 +387,43 @@ var GENERATED_ASSET_IMAGES = {
   graphics3d: "/src/assets/images/category_graphics_3d_1796525829702.jpg",
   aiAutomation: "/src/assets/images/category_ai_automation_1796525831023.jpg",
   globalCreators: "/src/assets/images/ad_global_creators_1796525830487.jpg",
-  femalePresenter: "/src/assets/images/ad_female_presenter_1796526389826.jpg"
+  femalePresenter: "/src/assets/images/ad_female_presenter_1796526389826.jpg",
+  saasMinimal: "/src/assets/images/tpl_bg_saas_minimal_1796661270287.jpg",
+  mobileFintech: "/src/assets/images/tpl_bg_mobile_fintech_1796661271327.jpg",
+  editorialBrand: "/src/assets/images/tpl_bg_editorial_brand_1796661270901.jpg",
+  eduWorkbook: "/src/assets/images/tpl_bg_edu_workbook_1796661271375.jpg",
+  motionStudio: "/src/assets/images/tpl_bg_motion_studio_1796661271185.jpg",
+  architectureCad: "/src/assets/images/tpl_bg_architecture_cad_1796661272212.jpg"
 };
-function pickBannerForGroup(group) {
+function pickBannerForGroup(group, categoryNumber = 1) {
   switch (group) {
     case "Web & UI Templates":
+      return categoryNumber % 2 === 0 ? GENERATED_ASSET_IMAGES.saasMinimal : GENERATED_ASSET_IMAGES.webTemplates;
     case "Mobile & Cross-Platform":
-      return GENERATED_ASSET_IMAGES.webTemplates;
+      return GENERATED_ASSET_IMAGES.mobileFintech;
     case "Code, Scripts & Systems":
-    case "Business & Enterprise Software":
       return GENERATED_ASSET_IMAGES.codeSoftware;
+    case "Business & Enterprise Software":
+      return categoryNumber % 2 === 0 ? GENERATED_ASSET_IMAGES.saasMinimal : GENERATED_ASSET_IMAGES.codeSoftware;
     case "AI & Automation":
       return GENERATED_ASSET_IMAGES.aiAutomation;
+    case "Branding & Graphic Design":
+      return GENERATED_ASSET_IMAGES.editorialBrand;
+    case "Presentations & Documents":
+      return categoryNumber % 2 === 0 ? GENERATED_ASSET_IMAGES.editorialBrand : GENERATED_ASSET_IMAGES.saasMinimal;
+    case "Productivity & Planners":
+      return GENERATED_ASSET_IMAGES.eduWorkbook;
+    case "Education & Learning":
+      return GENERATED_ASSET_IMAGES.eduWorkbook;
+    case "Visual Media, 3D & CAD":
+      return categoryNumber % 2 === 0 ? GENERATED_ASSET_IMAGES.architectureCad : GENERATED_ASSET_IMAGES.graphics3d;
+    case "Video, Motion & Audio":
+      return GENERATED_ASSET_IMAGES.motionStudio;
+    case "Photography & Creative Tools":
+      return categoryNumber % 2 === 0 ? GENERATED_ASSET_IMAGES.editorialBrand : GENERATED_ASSET_IMAGES.motionStudio;
+    case "Gaming, Web3 & Growth":
     default:
-      return GENERATED_ASSET_IMAGES.graphics3d;
+      return categoryNumber % 2 === 0 ? GENERATED_ASSET_IMAGES.mobileFintech : GENERATED_ASSET_IMAGES.graphics3d;
   }
 }
 function slugify(text2) {
@@ -411,7 +435,7 @@ var ALL_100_CATEGORIES = RAW_100_CATEGORIES.map((item, idx) => ({
   name: item.name,
   groupName: item.group,
   description: `Curated digital downloads, source packages, and commercial-ready assets in ${item.name}. Target marketplace capacity: 100 verified listings.`,
-  bannerImage: pickBannerForGroup(item.group),
+  bannerImage: pickBannerForGroup(item.group, idx + 1),
   targetListings: 100
 }));
 var CATEGORY_GROUPS = Array.from(new Set(RAW_100_CATEGORIES.map((c) => c.group)));
@@ -439,8 +463,8 @@ async function runSeed() {
       adCampaignEnabled: true
     });
   }
-  const [{ value: catCount }] = await db.select({ value: count() }).from(categories);
-  if (catCount < 100) {
+  const existingCats = await db.select().from(categories);
+  if (existingCats.length < 100) {
     await db.insert(categories).values(
       ALL_100_CATEGORIES.map((c) => ({
         categoryNumber: c.categoryNumber,
@@ -452,259 +476,369 @@ async function runSeed() {
         targetListings: c.targetListings
       }))
     ).onConflictDoNothing();
-  }
-  const [{ value: prodCount }] = await db.select({ value: count() }).from(products);
-  if (prodCount === 0) {
-    const [demoStudio] = await db.insert(users).values({
-      uid: "demo-studio-official",
-      email: "demo-catalog@desireboxx.example",
-      name: "DesireBoxx Demo Catalog",
-      role: "seller",
-      bio: "Official clearly-labelled demonstration catalog showcasing asset formats across DesireBoxx categories until real creators upload their listings.",
-      country: "Global",
-      emailVerified: true,
-      kycStatus: "verified",
-      referralCode: "DBX-DEMO01"
-    }).onConflictDoUpdate({
-      target: users.uid,
-      set: { name: "DesireBoxx Demo Catalog" }
-    }).returning();
-    const allCats = await db.select().from(categories);
-    const catBySlug = new Map(allCats.map((c) => [c.slug, c.id]));
-    const demoCatalogSpecs = [
-      {
-        categorySlug: "nextjs-templates",
-        title: "Apex SaaS Starter Kit (Demo Listing)",
-        summary: "Full-stack Next.js 15 & Tailwind CSS SaaS marketing + billing boilerplate.",
-        description: "Clearly labelled demonstration listing showing a Next.js template package with responsive pricing matrices, authentication layout, and modular UI components.",
-        features: ["App Router Architecture", "Responsive Grid System", "TypeScript Strict Types", "Dark & Light Tokens"],
-        priceUsd: 59,
-        discountPercent: 15,
-        fileFormat: "ZIP (TSX + CSS)",
-        fileSize: "18.2 MB",
-        compatibility: "Next.js 15, React 19, Tailwind v4",
-        version: "2.4.0",
-        imageUrl: GENERATED_ASSET_IMAGES.webTemplates,
-        isFeatured: true,
-        isFlashSale: true
-      },
-      {
-        categorySlug: "react-templates",
-        title: "Meridian Analytics Console UI (Demo Listing)",
-        summary: "Enterprise React 19 dashboard template with tabular data tables and SVG charts.",
-        description: "Clearly labelled demonstration listing for a production React dashboard featuring multi-role sidebar navigation, tabular numeric reporting, and exportable views.",
-        features: ["32 Modular Components", "Tabular Financials", "Accessible Keyboard Nav", "Zero External CSS Bloat"],
-        priceUsd: 49,
-        discountPercent: 0,
-        fileFormat: "ZIP (React + TS)",
-        fileSize: "14.6 MB",
-        compatibility: "React 19, Vite 8, TypeScript",
-        version: "1.8.0",
-        imageUrl: GENERATED_ASSET_IMAGES.codeSoftware,
-        isFeatured: true,
-        isFlashSale: false
-      },
-      {
-        categorySlug: "crm-software",
-        title: "NexusFlow Modular CRM Source (Demo Listing)",
-        summary: "Self-hosted Node.js + PostgreSQL pipeline CRM with lead scoring and invoicing.",
-        description: "Clearly labelled demonstration listing showcasing full-stack business CRM source code with role permissions, REST endpoints, and PostgreSQL schema.",
-        features: ["Node.js + Express API", "PostgreSQL Drizzle Schema", "Pipeline Kanban", "CSV Export Engine"],
-        priceUsd: 129,
-        discountPercent: 20,
-        fileFormat: "ZIP (Full Source)",
-        fileSize: "31.5 MB",
-        compatibility: "Node.js 22, PostgreSQL 16",
-        version: "3.1.0",
-        imageUrl: GENERATED_ASSET_IMAGES.codeSoftware,
-        isFeatured: true,
-        isFlashSale: true
-      },
-      {
-        categorySlug: "ai-automation-workflows",
-        title: "OmniFlow AI Support & Triage Pack (Demo Listing)",
-        summary: "24 structured workflow blueprints and Gemini API server orchestration templates.",
-        description: "Clearly labelled demonstration listing containing verified server-side AI automation pipelines for customer support routing, summarization, and structured JSON extraction.",
-        features: ["24 Workflow Blueprints", "Structured Schema Prompts", "Server-Side SDK Hooks", "Deployment Guide"],
-        priceUsd: 39,
-        discountPercent: 0,
-        fileFormat: "JSON + Markdown Bundle",
-        fileSize: "4.8 MB",
-        compatibility: "Gemini API, Node.js, n8n",
-        version: "1.2.0",
-        imageUrl: GENERATED_ASSET_IMAGES.aiAutomation,
-        isFeatured: true,
-        isFlashSale: false
-      },
-      {
-        categorySlug: "brand-identity-kits",
-        title: "Aurelia Editorial Brand System (Demo Listing)",
-        summary: "Complete logo suite, typography specimens, stationery, and brand guidelines.",
-        description: "Clearly labelled demonstration listing of a luxury brand identity kit including vector marks, print-ready business cards, and comprehensive visual usage guidelines.",
-        features: ["Vector SVG & EPS", "Typography Guidelines", "Print-Ready Stationery", "Social Kit Included"],
-        priceUsd: 44,
-        discountPercent: 10,
-        fileFormat: "SVG + Figma + PDF",
-        fileSize: "64.0 MB",
-        compatibility: "Figma, Illustrator, Affinity",
-        version: "1.5.0",
-        imageUrl: GENERATED_ASSET_IMAGES.graphics3d,
-        isFeatured: true,
-        isFlashSale: false
-      },
-      {
-        categorySlug: "gemini-prompt-templates",
-        title: "Gemini Studio Production Prompt Library (Demo Listing)",
-        summary: "120 tested system instructions and JSON response schemas for SaaS builders.",
-        description: "Clearly labelled demonstration listing featuring domain-tested Gemini prompt packs for structured extraction, commerce copy, and technical documentation.",
-        features: ["120 Structured Prompts", "Type Schema Examples", "Multi-Language Kits", "Evaluation Rubrics"],
-        priceUsd: 24,
-        discountPercent: 0,
-        fileFormat: "PDF + JSON + MD",
-        fileSize: "6.2 MB",
-        compatibility: "Gemini 4 Series, @google/genai",
-        version: "2.0.0",
-        imageUrl: GENERATED_ASSET_IMAGES.aiAutomation,
-        isFeatured: false,
-        isFlashSale: true
-      },
-      {
-        categorySlug: "ecommerce-templates",
-        title: "Kanso Minimalist Storefront Theme (Demo Listing)",
-        summary: "High-converting editorial e-commerce template with slide-over cart & PDP.",
-        description: "Clearly labelled demonstration listing of an editorial storefront layout engineered for digital and boutique brands with variant selectors and accessible checkout UX.",
-        features: ["Contiguous PDP Layout", "Slide-Over Cart Drawer", "SEO Structured Data", "Mobile Responsive"],
-        priceUsd: 68,
-        discountPercent: 0,
-        fileFormat: "ZIP (HTML/React)",
-        fileSize: "21.0 MB",
-        compatibility: "React, Tailwind CSS, Shopify Headless",
-        version: "1.4.2",
-        imageUrl: GENERATED_ASSET_IMAGES.webTemplates,
-        isFeatured: true,
-        isFlashSale: false
-      },
-      {
-        categorySlug: "3d-models",
-        title: "Geometric Architectural 3D Kit (Demo Listing)",
-        summary: "30 clean PBR-ready geometric hardware and architectural display props.",
-        description: "Clearly labelled demonstration listing of optimized 3D assets in GLB and OBJ formats for product renders, WebGL scenes, and editorial mockups.",
-        features: ["30 GLB & OBJ Meshes", "2K PBR Material Maps", "Clean Quad Topology", "Commercial License"],
-        priceUsd: 54,
-        discountPercent: 0,
-        fileFormat: "GLB + OBJ + PNG",
-        fileSize: "142.0 MB",
-        compatibility: "Blender, Three.js, Unreal, Unity",
-        version: "1.1.0",
-        imageUrl: GENERATED_ASSET_IMAGES.graphics3d,
-        isFeatured: false,
-        isFlashSale: false
-      },
-      {
-        categorySlug: "hindi-learning-pdfs",
-        title: "Devanagari & Conversational Hindi Workbook (Demo Listing)",
-        summary: "Printable 140-page illustrated Hindi script and vocabulary learning pack.",
-        description: "Clearly labelled demonstration listing of an educational Hindi learning PDF workbook with stroke-order guides, phonetic drills, and audio pronunciation notes.",
-        features: ["140 Printable Pages", "Stroke-Order Practice", "Bilingual Vocabulary", "Classroom License"],
-        priceUsd: 19,
-        discountPercent: 0,
-        fileFormat: "PDF (Print + Tablet)",
-        fileSize: "28.5 MB",
-        compatibility: "Adobe Reader, GoodNotes, Print",
-        version: "1.0.0",
-        imageUrl: GENERATED_ASSET_IMAGES.graphics3d,
-        isFeatured: false,
-        isFlashSale: false
-      },
-      {
-        categorySlug: "nodejs-scripts",
-        title: "Express Multi-Tenant Webhook Engine (Demo Listing)",
-        summary: "Signed webhook dispatcher with exponential retries and PostgreSQL queue.",
-        description: "Clearly labelled demonstration listing of a production Node.js TypeScript script for reliable outbound webhook delivery and HMAC signature verification.",
-        features: ["HMAC-SHA256 Signing", "Idempotency Keys", "PostgreSQL Queue", "Unit Test Suite"],
-        priceUsd: 35,
-        discountPercent: 0,
-        fileFormat: "ZIP (TypeScript)",
-        fileSize: "3.4 MB",
-        compatibility: "Node.js 20+, PostgreSQL",
-        version: "1.3.0",
-        imageUrl: GENERATED_ASSET_IMAGES.codeSoftware,
-        isFeatured: false,
-        isFlashSale: false
-      },
-      {
-        categorySlug: "mobile-app-ui-kits",
-        title: "Veloce Fintech & Wallet UI Kit (Demo Listing)",
-        summary: "65+ responsive mobile screens for multi-currency wallets and payout flows.",
-        description: "Clearly labelled demonstration listing of a comprehensive mobile UI kit designed for financial, marketplace, and SaaS iOS/Android applications.",
-        features: ["65+ Auto-Layout Screens", "Dark & Light Variants", "Icon System Included", "Design Tokens JSON"],
-        priceUsd: 42,
-        discountPercent: 15,
-        fileFormat: "FIG + SVG",
-        fileSize: "47.2 MB",
-        compatibility: "Figma, Flutter, React Native",
-        version: "2.1.0",
-        imageUrl: GENERATED_ASSET_IMAGES.webTemplates,
-        isFeatured: false,
-        isFlashSale: true
-      },
-      {
-        categorySlug: "business-startup-digital-kits",
-        title: "Global SaaS Launch & Financial Model Bundle (Demo Listing)",
-        summary: "Pitch deck, financial spreadsheet, legal checklist, and brand launch kit.",
-        description: "Clearly labelled demonstration listing bundling startup financial spreadsheets, investor slide layouts, and digital operations checklists.",
-        features: ["36-Month Financial Model", "28-Slide Pitch Deck", "Unit Economics Sheet", "Bundle Savings"],
-        priceUsd: 79,
-        discountPercent: 25,
-        fileFormat: "XLSX + PPTX + PDF",
-        fileSize: "22.8 MB",
-        compatibility: "Excel, Google Sheets, PowerPoint",
-        version: "1.6.0",
-        imageUrl: GENERATED_ASSET_IMAGES.graphics3d,
-        isFeatured: true,
-        isFlashSale: false,
-        isBundle: true
+  } else {
+    const existingBannerBySlug = new Map(existingCats.map((c) => [c.slug, c.bannerImage]));
+    for (const c of ALL_100_CATEGORIES) {
+      if (existingBannerBySlug.get(c.slug) !== c.bannerImage) {
+        await db.update(categories).set({ bannerImage: c.bannerImage }).where(eq(categories.slug, c.slug));
       }
-    ];
-    for (const item of demoCatalogSpecs) {
-      const categoryId = catBySlug.get(item.categorySlug) ?? allCats[0]?.id;
-      if (!categoryId) continue;
-      await db.insert(products).values({
-        sellerId: demoStudio.id,
-        categoryId,
-        title: item.title,
-        slug: slugify(item.title),
-        summary: item.summary,
-        description: item.description,
-        featuresJson: JSON.stringify(item.features),
-        priceUsd: item.priceUsd,
-        discountPercent: item.discountPercent,
-        fileFormat: item.fileFormat,
-        fileSize: item.fileSize,
-        compatibility: item.compatibility,
-        version: item.version,
-        licenseType: "Standard Commercial License (Demo Showcase)",
-        previewUrl: "https://desireboxx.example/preview",
-        imageUrl: item.imageUrl,
-        assetPayload: JSON.stringify({
-          package: item.title,
-          format: item.fileFormat,
-          version: item.version,
-          readme: `Thank you for downloading ${item.title} from DesireBoxx.
-Includes full documentation, license terms, and starter files.`,
-          files: ["README.md", "LICENSE.txt", "src/index.ts", "manifest.json"]
-        }),
-        isDemo: true,
-        isFeatured: item.isFeatured,
-        isFlashSale: item.isFlashSale,
-        isBundle: Boolean(item.isBundle),
-        status: "approved",
-        salesCount: 0,
-        downloadCount: 0,
-        ratingAvg: 0,
-        reviewCount: 0
-      }).onConflictDoNothing();
     }
+  }
+  const [demoStudio] = await db.insert(users).values({
+    uid: "demo-studio-official",
+    email: "demo-catalog@desireboxx.example",
+    name: "DesireBoxx Demo Catalog",
+    role: "seller",
+    bio: "Official clearly-labelled demonstration catalog showcasing asset formats across DesireBoxx categories until real creators upload their listings.",
+    country: "Global",
+    emailVerified: true,
+    kycStatus: "verified",
+    referralCode: "DBX-DEMO01"
+  }).onConflictDoUpdate({
+    target: users.uid,
+    set: { name: "DesireBoxx Demo Catalog" }
+  }).returning();
+  const allCats = await db.select().from(categories);
+  const catBySlug = new Map(allCats.map((c) => [c.slug, c.id]));
+  const demoCatalogSpecs = [
+    {
+      categorySlug: "nextjs-templates",
+      title: "Apex SaaS Starter Kit (Demo Listing)",
+      summary: "Full-stack Next.js 15 & Tailwind CSS SaaS marketing + billing boilerplate.",
+      description: "Clearly labelled demonstration listing showing a Next.js template package with responsive pricing matrices, authentication layout, and modular UI components.",
+      features: ["App Router Architecture", "Responsive Grid System", "TypeScript Strict Types", "Dark & Light Tokens"],
+      priceUsd: 59,
+      discountPercent: 15,
+      fileFormat: "ZIP (TSX + CSS)",
+      fileSize: "18.2 MB",
+      compatibility: "Next.js 15, React 19, Tailwind v4",
+      version: "2.4.0",
+      imageUrl: GENERATED_ASSET_IMAGES.saasMinimal,
+      isFeatured: true,
+      isFlashSale: true
+    },
+    {
+      categorySlug: "react-templates",
+      title: "Meridian Analytics Console UI (Demo Listing)",
+      summary: "Enterprise React 19 dashboard template with tabular data tables and SVG charts.",
+      description: "Clearly labelled demonstration listing for a production React dashboard featuring multi-role sidebar navigation, tabular numeric reporting, and exportable views.",
+      features: ["32 Modular Components", "Tabular Financials", "Accessible Keyboard Nav", "Zero External CSS Bloat"],
+      priceUsd: 49,
+      discountPercent: 0,
+      fileFormat: "ZIP (React + TS)",
+      fileSize: "14.6 MB",
+      compatibility: "React 19, Vite 8, TypeScript",
+      version: "1.8.0",
+      imageUrl: GENERATED_ASSET_IMAGES.webTemplates,
+      isFeatured: true,
+      isFlashSale: false
+    },
+    {
+      categorySlug: "crm-software",
+      title: "NexusFlow Modular CRM Source (Demo Listing)",
+      summary: "Self-hosted Node.js + PostgreSQL pipeline CRM with lead scoring and invoicing.",
+      description: "Clearly labelled demonstration listing showcasing full-stack business CRM source code with role permissions, REST endpoints, and PostgreSQL schema.",
+      features: ["Node.js + Express API", "PostgreSQL Drizzle Schema", "Pipeline Kanban", "CSV Export Engine"],
+      priceUsd: 129,
+      discountPercent: 20,
+      fileFormat: "ZIP (Full Source)",
+      fileSize: "31.5 MB",
+      compatibility: "Node.js 22, PostgreSQL 16",
+      version: "3.1.0",
+      imageUrl: GENERATED_ASSET_IMAGES.codeSoftware,
+      isFeatured: true,
+      isFlashSale: true
+    },
+    {
+      categorySlug: "ai-automation-workflows",
+      title: "OmniFlow AI Support & Triage Pack (Demo Listing)",
+      summary: "24 structured workflow blueprints and Gemini API server orchestration templates.",
+      description: "Clearly labelled demonstration listing containing verified server-side AI automation pipelines for customer support routing, summarization, and structured JSON extraction.",
+      features: ["24 Workflow Blueprints", "Structured Schema Prompts", "Server-Side SDK Hooks", "Deployment Guide"],
+      priceUsd: 39,
+      discountPercent: 0,
+      fileFormat: "JSON + Markdown Bundle",
+      fileSize: "4.8 MB",
+      compatibility: "Gemini API, Node.js, n8n",
+      version: "1.2.0",
+      imageUrl: GENERATED_ASSET_IMAGES.aiAutomation,
+      isFeatured: true,
+      isFlashSale: false
+    },
+    {
+      categorySlug: "brand-identity-kits",
+      title: "Aurelia Editorial Brand System (Demo Listing)",
+      summary: "Complete logo suite, typography specimens, stationery, and brand guidelines.",
+      description: "Clearly labelled demonstration listing of a luxury brand identity kit including vector marks, print-ready business cards, and comprehensive visual usage guidelines.",
+      features: ["Vector SVG & EPS", "Typography Guidelines", "Print-Ready Stationery", "Social Kit Included"],
+      priceUsd: 44,
+      discountPercent: 10,
+      fileFormat: "SVG + Figma + PDF",
+      fileSize: "64.0 MB",
+      compatibility: "Figma, Illustrator, Affinity",
+      version: "1.5.0",
+      imageUrl: GENERATED_ASSET_IMAGES.editorialBrand,
+      isFeatured: true,
+      isFlashSale: false
+    },
+    {
+      categorySlug: "mobile-app-ui-kits",
+      title: "Veloce Fintech & Wallet UI Kit (Demo Listing)",
+      summary: "65+ responsive mobile screens for multi-currency wallets and payout flows.",
+      description: "Clearly labelled demonstration listing of a comprehensive mobile UI kit designed for financial, marketplace, and SaaS iOS/Android applications.",
+      features: ["65+ Auto-Layout Screens", "Dark & Light Variants", "Icon System Included", "Design Tokens JSON"],
+      priceUsd: 42,
+      discountPercent: 15,
+      fileFormat: "FIG + SVG",
+      fileSize: "47.2 MB",
+      compatibility: "Figma, Flutter, React Native",
+      version: "2.1.0",
+      imageUrl: GENERATED_ASSET_IMAGES.mobileFintech,
+      isFeatured: true,
+      isFlashSale: true
+    },
+    {
+      categorySlug: "hindi-learning-pdfs",
+      title: "Devanagari & Conversational Hindi Workbook (Demo Listing)",
+      summary: "Printable 140-page illustrated Hindi script and vocabulary learning pack.",
+      description: "Clearly labelled demonstration listing of an educational Hindi learning PDF workbook with stroke-order guides, phonetic drills, and audio pronunciation notes.",
+      features: ["140 Printable Pages", "Stroke-Order Practice", "Bilingual Vocabulary", "Classroom License"],
+      priceUsd: 19,
+      discountPercent: 0,
+      fileFormat: "PDF (Print + Tablet)",
+      fileSize: "28.5 MB",
+      compatibility: "Adobe Reader, GoodNotes, Print",
+      version: "1.0.0",
+      imageUrl: GENERATED_ASSET_IMAGES.eduWorkbook,
+      isFeatured: false,
+      isFlashSale: false
+    },
+    {
+      categorySlug: "lut-color-presets",
+      title: "Tungsten Cinema LUT & Motion Pack (Demo Listing)",
+      summary: "40 Rec.709 film emulation LUTs and animated lower-thirds for creators.",
+      description: "Clearly labelled demonstration listing for video editors featuring calibrated film grain overlays, DaVinci Resolve power grades, and clean broadcast title templates.",
+      features: ["40 .CUBE Color LUTs", "Animated Lower Thirds", "DaVinci & Premiere Ready", "4K ProRes Overlays"],
+      priceUsd: 36,
+      discountPercent: 15,
+      fileFormat: "CUBE + MOGRT + WAV",
+      fileSize: "185.0 MB",
+      compatibility: "DaVinci Resolve, Premiere Pro, Final Cut",
+      version: "2.0.0",
+      imageUrl: GENERATED_ASSET_IMAGES.motionStudio,
+      isFeatured: true,
+      isFlashSale: true
+    },
+    {
+      categorySlug: "architecture-plans",
+      title: "Pinnacle Modern Villa CAD & BIM Kit (Demo Listing)",
+      summary: "Complete floor plans, section elevations, and structural BIM model blueprints.",
+      description: "Clearly labelled demonstration listing containing layered architectural DWG drafting sheets, elevation schedules, and isometric massing models.",
+      features: ["Layered DWG & DXF", "Section Elevations", "BIM Material Schedule", "High-Res PDF Sheets"],
+      priceUsd: 89,
+      discountPercent: 0,
+      fileFormat: "DWG + RVT + PDF",
+      fileSize: "96.4 MB",
+      compatibility: "AutoCAD, Revit, Rhino 3D",
+      version: "1.4.0",
+      imageUrl: GENERATED_ASSET_IMAGES.architectureCad,
+      isFeatured: false,
+      isFlashSale: false
+    },
+    {
+      categorySlug: "gemini-prompt-templates",
+      title: "Gemini Studio Production Prompt Library (Demo Listing)",
+      summary: "120 tested system instructions and JSON response schemas for SaaS builders.",
+      description: "Clearly labelled demonstration listing featuring domain-tested Gemini prompt packs for structured extraction, commerce copy, and technical documentation.",
+      features: ["120 Structured Prompts", "Type Schema Examples", "Multi-Language Kits", "Evaluation Rubrics"],
+      priceUsd: 24,
+      discountPercent: 0,
+      fileFormat: "PDF + JSON + MD",
+      fileSize: "6.2 MB",
+      compatibility: "Gemini 4 Series, @google/genai",
+      version: "2.0.0",
+      imageUrl: GENERATED_ASSET_IMAGES.aiAutomation,
+      isFeatured: false,
+      isFlashSale: true
+    },
+    {
+      categorySlug: "ecommerce-templates",
+      title: "Kanso Minimalist Storefront Theme (Demo Listing)",
+      summary: "High-converting editorial e-commerce template with slide-over cart & PDP.",
+      description: "Clearly labelled demonstration listing of an editorial storefront layout engineered for digital and boutique brands with variant selectors and accessible checkout UX.",
+      features: ["Contiguous PDP Layout", "Slide-Over Cart Drawer", "SEO Structured Data", "Mobile Responsive"],
+      priceUsd: 68,
+      discountPercent: 0,
+      fileFormat: "ZIP (HTML/React)",
+      fileSize: "21.0 MB",
+      compatibility: "React, Tailwind CSS, Shopify Headless",
+      version: "1.4.2",
+      imageUrl: GENERATED_ASSET_IMAGES.webTemplates,
+      isFeatured: true,
+      isFlashSale: false
+    },
+    {
+      categorySlug: "3d-models",
+      title: "Geometric Architectural 3D Kit (Demo Listing)",
+      summary: "30 clean PBR-ready geometric hardware and architectural display props.",
+      description: "Clearly labelled demonstration listing of optimized 3D assets in GLB and OBJ formats for product renders, WebGL scenes, and editorial mockups.",
+      features: ["30 GLB & OBJ Meshes", "2K PBR Material Maps", "Clean Quad Topology", "Commercial License"],
+      priceUsd: 54,
+      discountPercent: 0,
+      fileFormat: "GLB + OBJ + PNG",
+      fileSize: "142.0 MB",
+      compatibility: "Blender, Three.js, Unreal, Unity",
+      version: "1.1.0",
+      imageUrl: GENERATED_ASSET_IMAGES.graphics3d,
+      isFeatured: false,
+      isFlashSale: false
+    },
+    {
+      categorySlug: "nodejs-scripts",
+      title: "Express Multi-Tenant Webhook Engine (Demo Listing)",
+      summary: "Signed webhook dispatcher with exponential retries and PostgreSQL queue.",
+      description: "Clearly labelled demonstration listing of a production Node.js TypeScript script for reliable outbound webhook delivery and HMAC signature verification.",
+      features: ["HMAC-SHA256 Signing", "Idempotency Keys", "PostgreSQL Queue", "Unit Test Suite"],
+      priceUsd: 35,
+      discountPercent: 0,
+      fileFormat: "ZIP (TypeScript)",
+      fileSize: "3.4 MB",
+      compatibility: "Node.js 20+, PostgreSQL",
+      version: "1.3.0",
+      imageUrl: GENERATED_ASSET_IMAGES.codeSoftware,
+      isFeatured: false,
+      isFlashSale: false
+    },
+    {
+      categorySlug: "business-startup-digital-kits",
+      title: "Global SaaS Launch & Financial Model Bundle (Demo Listing)",
+      summary: "Pitch deck, financial spreadsheet, legal checklist, and brand launch kit.",
+      description: "Clearly labelled demonstration listing bundling startup financial spreadsheets, investor slide layouts, and digital operations checklists.",
+      features: ["36-Month Financial Model", "28-Slide Pitch Deck", "Unit Economics Sheet", "Bundle Savings"],
+      priceUsd: 79,
+      discountPercent: 25,
+      fileFormat: "XLSX + PPTX + PDF",
+      fileSize: "22.8 MB",
+      compatibility: "Excel, Google Sheets, PowerPoint",
+      version: "1.6.0",
+      imageUrl: GENERATED_ASSET_IMAGES.saasMinimal,
+      isFeatured: true,
+      isFlashSale: false,
+      isBundle: true
+    },
+    {
+      categorySlug: "notion-templates",
+      title: "Studio Operations & Sprint Notion OS (Demo Listing)",
+      summary: "Unified client portal, OKR tracker, and sprint capacity Notion workspace.",
+      description: "Clearly labelled demonstration listing designed for creative agencies and indie founders to run projects, invoices, and editorial calendars inside Notion.",
+      features: ["Client Portal Hub", "Automated Sprint Rollups", "Invoice Ledger View", "Duplicate in 1 Click"],
+      priceUsd: 29,
+      discountPercent: 0,
+      fileFormat: "Notion Link + PDF Guide",
+      fileSize: "5.1 MB",
+      compatibility: "Notion Web, Desktop & Mobile",
+      version: "3.0.0",
+      imageUrl: GENERATED_ASSET_IMAGES.eduWorkbook,
+      isFeatured: false,
+      isFlashSale: false
+    },
+    {
+      categorySlug: "resume-templates",
+      title: "Swiss Typography CV & Portfolio Folio (Demo Listing)",
+      summary: "ATS-friendly executive resume templates in Figma, InDesign, and Word.",
+      description: "Clearly labelled demonstration listing featuring 6 precision Swiss-grid resume layouts paired with matching cover letter and portfolio case-study spreads.",
+      features: ["6 Layout Variants", "ATS-Safe Hierarchy", "Figma & DOCX Included", "A4 + US Letter"],
+      priceUsd: 22,
+      discountPercent: 10,
+      fileFormat: "FIG + INDD + DOCX",
+      fileSize: "19.4 MB",
+      compatibility: "Figma, Adobe InDesign, Word",
+      version: "1.2.0",
+      imageUrl: GENERATED_ASSET_IMAGES.editorialBrand,
+      isFeatured: false,
+      isFlashSale: true
+    },
+    {
+      categorySlug: "game-ui-kits",
+      title: "Vanguard Tactical HUD & Inventory UI Kit (Demo Listing)",
+      summary: "Modular vector HUD bars, skill trees, and inventory screens for game engines.",
+      description: "Clearly labelled demonstration listing built for Unity and Unreal Engine developers needing sharp scalable vector interfaces and responsive controller prompts.",
+      features: ["80+ Sliced Vector Panels", "Controller Button Prompts", "Dark & Tactical Themes", "Unity Prefab Guide"],
+      priceUsd: 48,
+      discountPercent: 0,
+      fileFormat: "FIG + SVG + PNG",
+      fileSize: "74.0 MB",
+      compatibility: "Unity UI, Unreal UMG, Godot",
+      version: "1.7.0",
+      imageUrl: GENERATED_ASSET_IMAGES.graphics3d,
+      isFeatured: false,
+      isFlashSale: false
+    },
+    {
+      categorySlug: "wordpress-themes",
+      title: "Broadsheet Editorial Magazine WordPress Theme (Demo Listing)",
+      summary: "Ultra-fast block theme for online journals, newsletters, and multi-author blogs.",
+      description: "Clearly labelled demonstration listing for a WordPress Full-Site Editing magazine theme with clean serif typography, dark-mode toggle, and ad-free reading.",
+      features: ["FSE Block Patterns", "Core Web Vitals Ready", "Multi-Author Support", "WooCommerce Styles"],
+      priceUsd: 52,
+      discountPercent: 0,
+      fileFormat: "ZIP (WP Theme)",
+      fileSize: "9.8 MB",
+      compatibility: "WordPress 6.6+, PHP 8.2+",
+      version: "2.3.0",
+      imageUrl: GENERATED_ASSET_IMAGES.saasMinimal,
+      isFeatured: false,
+      isFlashSale: false
+    }
+  ];
+  const existingDemoProducts = await db.select({ id: products.id, slug: products.slug, imageUrl: products.imageUrl }).from(products).where(eq(products.sellerId, demoStudio.id));
+  const existingBySlug = new Map(existingDemoProducts.map((p) => [p.slug, p]));
+  for (const item of demoCatalogSpecs) {
+    const slug = slugify(item.title);
+    const existing = existingBySlug.get(slug);
+    if (existing) {
+      if (existing.imageUrl !== item.imageUrl) {
+        await db.update(products).set({ imageUrl: item.imageUrl }).where(eq(products.id, existing.id));
+      }
+      continue;
+    }
+    const categoryId = catBySlug.get(item.categorySlug) ?? allCats[0]?.id;
+    if (!categoryId) continue;
+    await db.insert(products).values({
+      sellerId: demoStudio.id,
+      categoryId,
+      title: item.title,
+      slug,
+      summary: item.summary,
+      description: item.description,
+      featuresJson: JSON.stringify(item.features),
+      priceUsd: item.priceUsd,
+      discountPercent: item.discountPercent,
+      fileFormat: item.fileFormat,
+      fileSize: item.fileSize,
+      compatibility: item.compatibility,
+      version: item.version,
+      licenseType: "Standard Commercial License (Demo Showcase)",
+      previewUrl: "https://desireboxx.example/preview",
+      imageUrl: item.imageUrl,
+      assetPayload: JSON.stringify({
+        package: item.title,
+        format: item.fileFormat,
+        version: item.version,
+        readme: `Thank you for downloading ${item.title} from DesireBoxx.
+Includes full documentation, license terms, and starter files.`,
+        files: ["README.md", "LICENSE.txt", "src/index.ts", "manifest.json"]
+      }),
+      isDemo: true,
+      isFeatured: item.isFeatured,
+      isFlashSale: item.isFlashSale,
+      isBundle: Boolean(item.isBundle),
+      status: "approved",
+      salesCount: 0,
+      downloadCount: 0,
+      ratingAvg: 0,
+      reviewCount: 0
+    }).onConflictDoNothing();
   }
 }
 
@@ -727,6 +861,11 @@ function verifyPassword(password, storedHash) {
   const expected = Buffer.from(hex, "hex");
   if (derived.length !== expected.length) return false;
   return crypto.timingSafeEqual(derived, expected);
+}
+function timingSafeStringEqual(a, b) {
+  const hashA = crypto.createHash("sha256").update(a, "utf8").digest();
+  const hashB = crypto.createHash("sha256").update(b, "utf8").digest();
+  return crypto.timingSafeEqual(hashA, hashB);
 }
 function signSessionToken(uid, email, ttlSeconds = 60 * 60 * 24 * 7) {
   const payload = {
@@ -769,7 +908,7 @@ function generateTwoFactorOtp(secret) {
 }
 
 // src/middleware/auth.ts
-import { eq } from "drizzle-orm";
+import { eq as eq2 } from "drizzle-orm";
 
 // src/lib/firebase-admin.ts
 import { initializeApp, getApps } from "firebase-admin/app";
@@ -798,18 +937,22 @@ var adminAuth = getAuth();
 
 // src/middleware/auth.ts
 var OWNER_ADMIN_EMAIL = "kanwalparaste2022@gmail.com";
-async function getOrCreateFirebaseDbUser(params) {
-  const emailLower = params.email.toLowerCase();
-  const defaultRole = emailLower === OWNER_ADMIN_EMAIL.toLowerCase() ? "admin" : "buyer";
-  const existing = await db.select().from(users).where(eq(users.email, emailLower)).limit(1);
+async function upsertOAuthDbUser(params) {
+  const emailLower = params.email.trim().toLowerCase();
+  const isOwner = emailLower === OWNER_ADMIN_EMAIL.toLowerCase();
+  const defaultRole = isOwner ? "admin" : "buyer";
+  const existing = await db.select().from(users).where(eq2(users.email, emailLower)).limit(1);
   if (existing.length > 0) {
     const record = existing[0];
-    if (record.uid !== params.uid || emailLower === OWNER_ADMIN_EMAIL.toLowerCase() && record.role !== "admin") {
+    const nextRole = isOwner ? "admin" : record.role;
+    const nextKyc = isOwner ? "verified" : record.kycStatus;
+    if (!record.emailVerified || record.role !== nextRole || record.kycStatus !== nextKyc || params.avatarUrl && !record.avatarUrl) {
       const updated = await db.update(users).set({
-        uid: params.uid,
         emailVerified: true,
-        role: emailLower === OWNER_ADMIN_EMAIL.toLowerCase() ? "admin" : record.role
-      }).where(eq(users.id, record.id)).returning();
+        role: nextRole,
+        kycStatus: nextKyc,
+        avatarUrl: record.avatarUrl || params.avatarUrl || null
+      }).where(eq2(users.id, record.id)).returning();
       return updated[0];
     }
     return record;
@@ -817,7 +960,7 @@ async function getOrCreateFirebaseDbUser(params) {
   const inserted = await db.insert(users).values({
     uid: params.uid,
     email: emailLower,
-    name: params.name || emailLower.split("@")[0],
+    name: params.name?.trim() || emailLower.split("@")[0],
     role: defaultRole,
     avatarUrl: params.avatarUrl || null,
     emailVerified: true,
@@ -825,10 +968,15 @@ async function getOrCreateFirebaseDbUser(params) {
     referralCode: generateShortCode("DBX")
   }).onConflictDoUpdate({
     target: users.uid,
-    set: { email: emailLower }
+    set: {
+      email: emailLower,
+      emailVerified: true,
+      role: defaultRole
+    }
   }).returning();
   return inserted[0];
 }
+var getOrCreateFirebaseDbUser = upsertOAuthDbUser;
 var requireAuth = async (req, res, next) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -844,7 +992,7 @@ var requireAuth = async (req, res, next) => {
       if (!payload) {
         return res.status(401).json({ error: "Session expired or invalid. Please sign in again." });
       }
-      const found = await db.select().from(users).where(eq(users.uid, payload.uid)).limit(1);
+      const found = await db.select().from(users).where(eq2(users.uid, payload.uid)).limit(1);
       if (found.length === 0) {
         return res.status(401).json({ error: "User account not found." });
       }
@@ -890,8 +1038,194 @@ var requireAdmin = (req, res, next) => {
   return next();
 };
 
-// src/lib/payments.ts
+// src/lib/oauth.ts
 import crypto2 from "node:crypto";
+var STATE_TTL_MS = 10 * 60 * 1e3;
+var MAX_PENDING_STATES = 1e3;
+var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
+var MAX_SESSIONS = 5e3;
+var MAX_RATE_LIMIT_KEYS = 2e3;
+var globalStore = globalThis;
+var pendingStates = globalStore.__oauthPendingStates ??= /* @__PURE__ */ new Map();
+var sessions = globalStore.__oauthSessions ??= /* @__PURE__ */ new Map();
+var rateLimits = globalStore.__authRateLimits ??= /* @__PURE__ */ new Map();
+var STATE_COOKIE_NAME = "oauth_state_nonce";
+var OAUTH_SESSION_COOKIE_NAME = "dbx_oauth_session";
+function getAppUrl() {
+  const raw = process.env["APP_URL"];
+  if (!raw || raw.trim() === "" || raw.trim() === "MY_APP_URL") {
+    return "http://localhost:3000";
+  }
+  return raw.trim().replace(/\/+$/, "");
+}
+function getExpectedOrigin() {
+  return new URL(getAppUrl()).origin;
+}
+function isAllowedRequestOrigin(originHeader) {
+  if (!originHeader) return false;
+  return originHeader === getExpectedOrigin();
+}
+function getGoogleCallbackUrl() {
+  const expectedOrigin = getExpectedOrigin();
+  const rawOverride = process.env["GOOGLE_CALLBACK_URL"]?.trim();
+  if (rawOverride) {
+    try {
+      const parsed = new URL(rawOverride);
+      if (parsed.origin === expectedOrigin && parsed.pathname.startsWith("/auth")) {
+        return `${expectedOrigin}${parsed.pathname.replace(/\/+$/, "")}`;
+      }
+    } catch {
+    }
+  }
+  return `${getAppUrl()}/auth/google/callback`;
+}
+function isGoogleOAuthConfigured() {
+  return Boolean(
+    process.env["GOOGLE_CLIENT_ID"]?.trim() && process.env["GOOGLE_CLIENT_SECRET"]?.trim()
+  );
+}
+function parseCookies(cookieHeader) {
+  const out = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const rawVal = part.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(rawVal);
+    } catch {
+      out[key] = rawVal;
+    }
+  }
+  return out;
+}
+function sha256Hex(value) {
+  return crypto2.createHash("sha256").update(value, "utf8").digest("hex");
+}
+function sha256Base64Url(value) {
+  return crypto2.createHash("sha256").update(value, "utf8").digest("base64url");
+}
+function createOAuthState() {
+  const now = Date.now();
+  for (const [key, entry] of pendingStates.entries()) {
+    if (entry.expiresAt <= now) pendingStates.delete(key);
+  }
+  while (pendingStates.size >= MAX_PENDING_STATES) {
+    const oldestKey = pendingStates.keys().next().value;
+    if (!oldestKey) break;
+    pendingStates.delete(oldestKey);
+  }
+  const state = crypto2.randomBytes(32).toString("hex");
+  const nonce = crypto2.randomBytes(32).toString("hex");
+  const codeVerifier = crypto2.randomBytes(32).toString("base64url");
+  const codeChallenge = sha256Base64Url(codeVerifier);
+  pendingStates.set(state, {
+    nonceHash: sha256Hex(nonce),
+    codeVerifier,
+    expiresAt: now + STATE_TTL_MS
+  });
+  return { state, nonce, codeVerifier, codeChallenge };
+}
+function consumeOAuthState(incomingState, cookieNonce) {
+  if (!incomingState || !cookieNonce) return { valid: false };
+  const entry = pendingStates.get(incomingState);
+  if (!entry) return { valid: false };
+  pendingStates.delete(incomingState);
+  if (entry.expiresAt <= Date.now()) return { valid: false };
+  const expectedBuf = Buffer.from(entry.nonceHash, "utf8");
+  const actualBuf = Buffer.from(sha256Hex(cookieNonce), "utf8");
+  if (expectedBuf.length !== actualBuf.length || !crypto2.timingSafeEqual(expectedBuf, actualBuf)) {
+    return { valid: false };
+  }
+  return { valid: true, codeVerifier: entry.codeVerifier };
+}
+function saveOAuthSession(sessionId, payload) {
+  const now = Date.now();
+  for (const [key, entry] of sessions.entries()) {
+    if (entry.expiresAt <= now) sessions.delete(key);
+  }
+  while (sessions.size >= MAX_SESSIONS) {
+    const oldestKey = sessions.keys().next().value;
+    if (!oldestKey) break;
+    sessions.delete(oldestKey);
+  }
+  sessions.set(sessionId, {
+    uid: payload.uid,
+    email: payload.email,
+    expiresAt: now + SESSION_TTL_MS
+  });
+}
+function getOAuthSession(sessionId) {
+  if (!sessionId) return null;
+  const entry = sessions.get(sessionId);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    sessions.delete(sessionId);
+    return null;
+  }
+  return { uid: entry.uid, email: entry.email };
+}
+function deleteOAuthSession(sessionId) {
+  if (sessionId) sessions.delete(sessionId);
+}
+function checkRateLimit(key, maxAttempts = 10, windowMs = 15 * 60 * 1e3) {
+  const now = Date.now();
+  for (const [k, entry] of rateLimits.entries()) {
+    if (entry.resetAt <= now) rateLimits.delete(k);
+  }
+  while (rateLimits.size >= MAX_RATE_LIMIT_KEYS) {
+    const oldest = rateLimits.keys().next().value;
+    if (!oldest) break;
+    rateLimits.delete(oldest);
+  }
+  const current = rateLimits.get(key);
+  if (!current || current.resetAt <= now) {
+    rateLimits.set(key, { count: 1, resetAt: now + windowMs });
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+  if (current.count >= maxAttempts) {
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(1, Math.ceil((current.resetAt - now) / 1e3))
+    };
+  }
+  current.count += 1;
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+function escapeHtml(text2) {
+  return text2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function renderOAuthCallbackHtml(success, errorMessage, fallbackRedirect = "/") {
+  const payload = success ? { type: "OAUTH_AUTH_SUCCESS" } : { type: "OAUTH_AUTH_ERROR", error: errorMessage || "Authentication failed" };
+  const safeJson = JSON.stringify(payload).replace(/</g, "\\u003c");
+  const safeFallback = JSON.stringify(
+    fallbackRedirect.startsWith("/") ? fallbackRedirect : "/"
+  ).replace(/</g, "\\u003c");
+  const statusText = success ? "Google authentication successful. This window will close automatically." : `Authentication failed: ${escapeHtml(errorMessage || "Please close this window and try again.")}`;
+  return `<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>DesireBoxx OAuth Callback</title></head>
+  <body style="font-family: system-ui, sans-serif; padding: 24px; background: #0f1115; color: #f3f4f6;">
+    <script>
+      (function () {
+        var msg = ${safeJson};
+        if (window.opener) {
+          window.opener.postMessage(msg, window.location.origin);
+          window.close();
+        } else {
+          window.location.href = ${safeFallback};
+        }
+      })();
+    </script>
+    <p>${statusText}</p>
+  </body>
+</html>`;
+}
+
+// src/lib/payments.ts
+import crypto3 from "node:crypto";
 function getGatewayStatuses() {
   const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY);
   const razorpayConfigured = Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
@@ -1018,10 +1352,10 @@ function verifyRazorpaySignature(params) {
   const secret = process.env.RAZORPAY_KEY_SECRET;
   if (!secret) return false;
   const body = `${params.razorpayOrderId}|${params.razorpayPaymentId}`;
-  const expected = crypto2.createHmac("sha256", secret).update(body).digest("hex");
+  const expected = crypto3.createHmac("sha256", secret).update(body).digest("hex");
   const a = Buffer.from(expected, "utf8");
   const b = Buffer.from(params.razorpaySignature, "utf8");
-  return a.length === b.length && crypto2.timingSafeEqual(a, b);
+  return a.length === b.length && crypto3.timingSafeEqual(a, b);
 }
 async function verifyPayPalOrder(paypalOrderId) {
   const clientId = process.env.PAYPAL_CLIENT_ID;
@@ -1057,7 +1391,7 @@ function verifyPayUHash(params) {
   const salt = process.env.PAYU_MERCHANT_SALT;
   if (!key || !salt) return false;
   const hashString = `${salt}|${params.status}|||||||||||${params.email}|${params.firstname}|${params.productinfo}|${params.amount}|${params.txnid}|${key}`;
-  const expected = crypto2.createHash("sha512").update(hashString).digest("hex");
+  const expected = crypto3.createHash("sha512").update(hashString).digest("hex");
   return expected === params.receivedHash;
 }
 
@@ -1190,6 +1524,7 @@ function validateWithdrawalRequest(params) {
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path.dirname(__filename);
 var app = express();
+app.set("trust proxy", 1);
 app.use(express.json({ limit: "5mb" }));
 function getGeminiClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -1259,7 +1594,7 @@ app.get("/sitemap.xml", async (_req, res) => {
     await ensureSeeded();
     const baseUrl = process.env.APP_URL && process.env.APP_URL !== "MY_APP_URL" ? process.env.APP_URL.replace(/\/$/, "") : "https://desireboxx.example";
     const cats = await db.select({ slug: categories.slug }).from(categories);
-    const prods = await db.select({ slug: products.slug }).from(products).where(eq2(products.status, "approved"));
+    const prods = await db.select({ slug: products.slug }).from(products).where(eq3(products.status, "approved"));
     const urls = [
       `${baseUrl}/`,
       `${baseUrl}/compare`,
@@ -1316,7 +1651,7 @@ app.post("/api/auth/register", async (req, res) => {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid registration data." });
     }
     const emailLower = parsed.data.email.trim().toLowerCase();
-    const existing = await db.select().from(users).where(eq2(users.email, emailLower)).limit(1);
+    const existing = await db.select().from(users).where(eq3(users.email, emailLower)).limit(1);
     if (existing.length > 0) {
       return res.status(409).json({ error: "An account with this email already exists. Please sign in." });
     }
@@ -1340,9 +1675,9 @@ app.post("/api/auth/register", async (req, res) => {
       referredBy: parsed.data.referralCode?.trim() || null
     }).returning();
     if (parsed.data.referralCode?.trim()) {
-      const refUsers = await db.select().from(users).where(eq2(users.referralCode, parsed.data.referralCode.trim())).limit(1);
+      const refUsers = await db.select().from(users).where(eq3(users.referralCode, parsed.data.referralCode.trim())).limit(1);
       if (refUsers.length > 0) {
-        await db.update(users).set({ referralCreditsUsd: refUsers[0].referralCreditsUsd + 5 }).where(eq2(users.id, refUsers[0].id));
+        await db.update(users).set({ referralCreditsUsd: refUsers[0].referralCreditsUsd + 5 }).where(eq3(users.id, refUsers[0].id));
       }
     }
     await db.insert(notifications).values({
@@ -1374,7 +1709,7 @@ app.post("/api/auth/login", async (req, res) => {
       return res.status(400).json({ error: "Please provide a valid email and password." });
     }
     const emailLower = parsed.data.email.trim().toLowerCase();
-    const found = await db.select().from(users).where(eq2(users.email, emailLower)).limit(1);
+    const found = await db.select().from(users).where(eq3(users.email, emailLower)).limit(1);
     if (found.length === 0 || !found[0].passwordHash) {
       return res.status(401).json({ error: "Invalid email or password." });
     }
@@ -1413,8 +1748,8 @@ app.post("/api/auth/login", async (req, res) => {
 });
 app.get("/api/auth/me", requireAuth, async (req, res) => {
   try {
-    const full = await db.select().from(users).where(eq2(users.id, req.dbUser.id)).limit(1);
-    const unreadRows = await db.select({ value: sql`count(*)::int` }).from(notifications).where(and(eq2(notifications.userId, req.dbUser.id), eq2(notifications.isRead, false)));
+    const full = await db.select().from(users).where(eq3(users.id, req.dbUser.id)).limit(1);
+    const unreadRows = await db.select({ value: sql`count(*)::int` }).from(notifications).where(and(eq3(notifications.userId, req.dbUser.id), eq3(notifications.isRead, false)));
     res.json({
       user: sanitizeUser(full[0]),
       unreadNotifications: unreadRows[0]?.value ?? 0
@@ -1446,7 +1781,7 @@ app.post("/api/auth/become-seller", requireAuth, async (req, res) => {
       payoutDetails: parsed.data.payoutDetails,
       kycDocumentRef: parsed.data.kycDocumentRef,
       kycStatus: "pending"
-    }).where(eq2(users.id, req.dbUser.id)).returning();
+    }).where(eq3(users.id, req.dbUser.id)).returning();
     await db.insert(notifications).values({
       userId: updated.id,
       title: "Seller Profile Registered",
@@ -1461,13 +1796,13 @@ app.post("/api/auth/become-seller", requireAuth, async (req, res) => {
 app.post("/api/auth/verify-email", requireAuth, async (req, res) => {
   try {
     const code = String(req.body?.code || "").trim();
-    const [u] = await db.select().from(users).where(eq2(users.id, req.dbUser.id)).limit(1);
+    const [u] = await db.select().from(users).where(eq3(users.id, req.dbUser.id)).limit(1);
     if (!u) return res.status(404).json({ error: "User not found." });
     if (u.emailVerified) return res.json({ user: sanitizeUser(u) });
     if (!code || code !== u.emailVerificationCode) {
       return res.status(400).json({ error: "Invalid verification code." });
     }
-    const [updated] = await db.update(users).set({ emailVerified: true, emailVerificationCode: null }).where(eq2(users.id, u.id)).returning();
+    const [updated] = await db.update(users).set({ emailVerified: true, emailVerificationCode: null }).where(eq3(users.id, u.id)).returning();
     res.json({ user: sanitizeUser(updated) });
   } catch (err) {
     console.error("Verify email failed:", err);
@@ -1478,7 +1813,7 @@ app.post("/api/auth/2fa/toggle", requireAuth, async (req, res) => {
   try {
     const enable = Boolean(req.body?.enable);
     const secret = enable ? generateShortCode("2FA") : null;
-    const [updated] = await db.update(users).set({ twoFactorEnabled: enable, twoFactorSecret: secret }).where(eq2(users.id, req.dbUser.id)).returning();
+    const [updated] = await db.update(users).set({ twoFactorEnabled: enable, twoFactorSecret: secret }).where(eq3(users.id, req.dbUser.id)).returning();
     res.json({
       user: sanitizeUser(updated),
       twoFactorPreviewCode: secret ? generateTwoFactorOtp(secret) : null
@@ -1492,12 +1827,12 @@ app.post("/api/auth/password-reset/request", async (req, res) => {
   try {
     const email = String(req.body?.email || "").trim().toLowerCase();
     if (!email) return res.status(400).json({ error: "Email is required." });
-    const found = await db.select().from(users).where(eq2(users.email, email)).limit(1);
+    const found = await db.select().from(users).where(eq3(users.email, email)).limit(1);
     if (found.length === 0) {
       return res.json({ sent: true, message: "If an account matches, a reset token has been generated." });
     }
     const resetCode = generateShortCode("RST");
-    await db.update(users).set({ emailVerificationCode: resetCode }).where(eq2(users.id, found[0].id));
+    await db.update(users).set({ emailVerificationCode: resetCode }).where(eq3(users.id, found[0].id));
     res.json({
       sent: true,
       resetCodePreview: resetCode,
@@ -1519,11 +1854,11 @@ app.post("/api/auth/password-reset/confirm", async (req, res) => {
     if (!parsed.success) {
       return res.status(400).json({ error: "Invalid password recovery fields." });
     }
-    const found = await db.select().from(users).where(eq2(users.email, parsed.data.email.trim().toLowerCase())).limit(1);
+    const found = await db.select().from(users).where(eq3(users.email, parsed.data.email.trim().toLowerCase())).limit(1);
     if (found.length === 0 || found[0].emailVerificationCode !== parsed.data.code.trim()) {
       return res.status(400).json({ error: "Invalid or expired recovery token." });
     }
-    await db.update(users).set({ passwordHash: hashPassword(parsed.data.newPassword), emailVerificationCode: null }).where(eq2(users.id, found[0].id));
+    await db.update(users).set({ passwordHash: hashPassword(parsed.data.newPassword), emailVerificationCode: null }).where(eq3(users.id, found[0].id));
     res.json({ success: true });
   } catch (err) {
     console.error("Password reset confirm failed:", err);
@@ -1546,19 +1881,214 @@ app.patch("/api/auth/profile", requireAuth, async (req, res) => {
     if (!parsed.success) {
       return res.status(400).json({ error: "Invalid profile update payload." });
     }
-    const [updated] = await db.update(users).set(parsed.data).where(eq2(users.id, req.dbUser.id)).returning();
+    const [updated] = await db.update(users).set(parsed.data).where(eq3(users.id, req.dbUser.id)).returning();
     res.json({ user: sanitizeUser(updated) });
   } catch (err) {
     console.error("Profile update failed:", err);
     res.status(500).json({ error: "Unable to update profile." });
   }
 });
+var OAUTH_STATE_COOKIE_OPTS = {
+  httpOnly: true,
+  secure: true,
+  sameSite: "none",
+  path: "/"
+};
+var OAUTH_SESSION_COOKIE_OPTS = {
+  httpOnly: true,
+  secure: true,
+  sameSite: "none",
+  path: "/"
+};
+function buildGoogleAuthorizeUrl() {
+  const clientId = process.env["GOOGLE_CLIENT_ID"]?.trim();
+  const clientSecret = process.env["GOOGLE_CLIENT_SECRET"]?.trim();
+  if (!clientId || !clientSecret) return null;
+  const { state, nonce, codeChallenge } = createOAuthState();
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: getGoogleCallbackUrl(),
+    response_type: "code",
+    scope: "openid profile email",
+    state,
+    code_challenge: codeChallenge,
+    code_challenge_method: "S256",
+    access_type: "offline",
+    prompt: "select_account"
+  });
+  return {
+    url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+    nonce
+  };
+}
+app.get("/api/auth/google/status", (_req, res) => {
+  res.json({
+    configured: isGoogleOAuthConfigured(),
+    callbackUrl: getGoogleCallbackUrl(),
+    altCallbackUrl: `${getAppUrl()}/auth/callback`
+  });
+});
+app.get("/api/auth/google/url", (_req, res) => {
+  const result = buildGoogleAuthorizeUrl();
+  if (!result) {
+    return res.status(503).json({
+      error: "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not configured in Settings > Secrets yet."
+    });
+  }
+  res.cookie(STATE_COOKIE_NAME, result.nonce, {
+    ...OAUTH_STATE_COOKIE_OPTS,
+    maxAge: 10 * 60 * 1e3
+  });
+  return res.json({ url: result.url });
+});
+app.get("/auth/google", (_req, res) => {
+  const result = buildGoogleAuthorizeUrl();
+  if (!result) {
+    return res.status(503).type("html").send(
+      renderOAuthCallbackHtml(
+        false,
+        "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not configured in Settings > Secrets yet."
+      )
+    );
+  }
+  res.cookie(STATE_COOKIE_NAME, result.nonce, {
+    ...OAUTH_STATE_COOKIE_OPTS,
+    maxAge: 10 * 60 * 1e3
+  });
+  return res.redirect(result.url);
+});
+app.get(
+  ["/auth/google/callback", "/auth/google/callback/", "/auth/callback", "/auth/callback/"],
+  async (req, res) => {
+    const error = typeof req.query["error"] === "string" ? req.query["error"] : void 0;
+    const code = typeof req.query["code"] === "string" ? req.query["code"] : void 0;
+    const state = typeof req.query["state"] === "string" ? req.query["state"] : void 0;
+    const cookies = parseCookies(req.headers.cookie);
+    const stateNonce = cookies[STATE_COOKIE_NAME];
+    res.clearCookie(STATE_COOKIE_NAME, OAUTH_STATE_COOKIE_OPTS);
+    const stateCheck = consumeOAuthState(state, stateNonce);
+    if (error || !code || !stateCheck.valid) {
+      return res.status(400).type("html").send(renderOAuthCallbackHtml(false, error || "Invalid or expired OAuth state"));
+    }
+    try {
+      await ensureSeeded();
+      const clientId = process.env["GOOGLE_CLIENT_ID"]?.trim() || "";
+      const clientSecret = process.env["GOOGLE_CLIENT_SECRET"]?.trim() || "";
+      if (!clientId || !clientSecret) {
+        throw new Error("Google OAuth client credentials are missing on the server.");
+      }
+      const tokenResp = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/x-www-form-urlencoded"
+        },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          client_id: clientId,
+          client_secret: clientSecret,
+          code,
+          code_verifier: stateCheck.codeVerifier,
+          redirect_uri: getGoogleCallbackUrl()
+        })
+      });
+      const tokenData = await tokenResp.json();
+      if (!tokenResp.ok || !tokenData.access_token) {
+        throw new Error(tokenData.error_description || tokenData.error || "Token exchange failed");
+      }
+      const userInfoResp = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+        headers: {
+          Authorization: `Bearer ${tokenData.access_token}`
+        }
+      });
+      const profile = await userInfoResp.json();
+      if (!userInfoResp.ok || !profile.sub || !profile.email) {
+        throw new Error("Unable to retrieve verified Google profile.");
+      }
+      if (profile.email_verified === false) {
+        throw new Error("Google account email must be verified.");
+      }
+      const dbUser = await upsertOAuthDbUser({
+        uid: `google_${profile.sub}`,
+        email: profile.email,
+        name: profile.name,
+        avatarUrl: profile.picture
+      });
+      if (dbUser.isSuspended) {
+        return res.status(403).type("html").send(renderOAuthCallbackHtml(false, "This account has been suspended by administration."));
+      }
+      const sessionId = crypto4.randomBytes(32).toString("hex");
+      saveOAuthSession(sessionId, { uid: dbUser.uid, email: dbUser.email });
+      res.cookie(OAUTH_SESSION_COOKIE_NAME, sessionId, {
+        ...OAUTH_SESSION_COOKIE_OPTS,
+        maxAge: 7 * 24 * 60 * 60 * 1e3
+      });
+      return res.type("html").send(
+        renderOAuthCallbackHtml(
+          true,
+          void 0,
+          dbUser.role === "admin" ? "/admin" : "/"
+        )
+      );
+    } catch (err) {
+      console.error("Google OAuth callback error:", err);
+      return res.status(500).type("html").send(renderOAuthCallbackHtml(false, "Google OAuth sign-in failed"));
+    }
+  }
+);
+app.get("/api/auth/oauth/status", (req, res) => {
+  const cookies = parseCookies(req.headers.cookie);
+  const session = getOAuthSession(cookies[OAUTH_SESSION_COOKIE_NAME]);
+  res.json({ connected: Boolean(session) });
+});
+app.post("/api/auth/oauth/exchange", async (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    return res.status(403).json({ error: "Forbidden origin" });
+  }
+  try {
+    const cookies = parseCookies(req.headers.cookie);
+    const sid = cookies[OAUTH_SESSION_COOKIE_NAME];
+    const session = getOAuthSession(sid);
+    if (!session) {
+      return res.status(401).json({ error: "No active OAuth session." });
+    }
+    const found = await db.select().from(users).where(eq3(users.uid, session.uid)).limit(1);
+    if (found.length === 0) {
+      deleteOAuthSession(sid);
+      return res.status(401).json({ error: "Account not found." });
+    }
+    const dbUser = found[0];
+    if (dbUser.isSuspended) {
+      return res.status(403).json({ error: "This account has been suspended." });
+    }
+    const unreadRows = await db.select({ value: sql`count(*)::int` }).from(notifications).where(and(eq3(notifications.userId, dbUser.id), eq3(notifications.isRead, false)));
+    const token = signSessionToken(dbUser.uid, dbUser.email);
+    return res.json({
+      token,
+      user: sanitizeUser(dbUser),
+      unreadNotifications: unreadRows[0]?.value ?? 0
+    });
+  } catch (err) {
+    console.error("OAuth session exchange error:", err);
+    return res.status(500).json({ error: "Unable to exchange OAuth session." });
+  }
+});
+app.post("/api/auth/logout", (req, res) => {
+  if (req.headers.origin && !isAllowedRequestOrigin(req.headers.origin)) {
+    return res.status(403).json({ error: "Forbidden origin" });
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const sid = cookies[OAUTH_SESSION_COOKIE_NAME];
+  deleteOAuthSession(sid);
+  res.clearCookie(OAUTH_SESSION_COOKIE_NAME, OAUTH_SESSION_COOKIE_OPTS);
+  return res.json({ ok: true });
+});
 app.get("/api/admin/claim-status", async (_req, res) => {
   try {
     const settings = await getSettingsRow();
     const envPasscodeSet = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
     const claimed = envPasscodeSet || Boolean(settings.adminPasscodeHash);
-    res.json({ claimed, envManaged: envPasscodeSet });
+    res.json({ claimed, envManaged: envPasscodeSet, ownerEmail: OWNER_ADMIN_EMAIL });
   } catch (err) {
     console.error("Admin claim status failed:", err);
     res.status(500).json({ error: "Unable to check admin status." });
@@ -1566,6 +2096,13 @@ app.get("/api/admin/claim-status", async (_req, res) => {
 });
 app.post("/api/admin/claim", async (req, res) => {
   try {
+    const ipKey = `admin_claim:${req.ip || "unknown"}`;
+    const limit = checkRateLimit(ipKey, 10, 15 * 60 * 1e3);
+    if (!limit.allowed) {
+      return res.status(429).json({
+        error: `Too many admin setup attempts. Please wait ${limit.retryAfterSeconds}s and try again.`
+      });
+    }
     const settings = await getSettingsRow();
     if (process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0) {
       return res.status(403).json({ error: "Admin passcode is managed via server environment configuration." });
@@ -1583,12 +2120,12 @@ app.post("/api/admin/claim", async (req, res) => {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid admin claim input." });
     }
     const passcodeHash = hashPassword(parsed.data.passcode);
-    await db.update(platformSettings).set({ adminPasscodeHash: passcodeHash, updatedAt: /* @__PURE__ */ new Date() }).where(eq2(platformSettings.id, settings.id));
+    await db.update(platformSettings).set({ adminPasscodeHash: passcodeHash, updatedAt: /* @__PURE__ */ new Date() }).where(eq3(platformSettings.id, settings.id));
     const emailLower = parsed.data.email.trim().toLowerCase();
-    const existing = await db.select().from(users).where(eq2(users.email, emailLower)).limit(1);
+    const existing = await db.select().from(users).where(eq3(users.email, emailLower)).limit(1);
     let adminUser;
     if (existing.length > 0) {
-      const [u] = await db.update(users).set({ role: "admin", kycStatus: "verified", emailVerified: true, passwordHash: passcodeHash }).where(eq2(users.id, existing[0].id)).returning();
+      const [u] = await db.update(users).set({ role: "admin", kycStatus: "verified", emailVerified: true, passwordHash: passcodeHash }).where(eq3(users.id, existing[0].id)).returning();
       adminUser = u;
     } else {
       const [u] = await db.insert(users).values({
@@ -1612,6 +2149,13 @@ app.post("/api/admin/claim", async (req, res) => {
 });
 app.post("/api/admin/login", async (req, res) => {
   try {
+    const ipKey = `admin_login:${req.ip || "unknown"}`;
+    const limit = checkRateLimit(ipKey, 10, 15 * 60 * 1e3);
+    if (!limit.allowed) {
+      return res.status(429).json({
+        error: `Too many failed admin login attempts. Please wait ${limit.retryAfterSeconds}s before retrying.`
+      });
+    }
     const settings = await getSettingsRow();
     const passcode = String(req.body?.passcode || "");
     if (!passcode) {
@@ -1620,32 +2164,76 @@ app.post("/api/admin/login", async (req, res) => {
     const envPass = process.env.ADMIN_PASSCODE?.trim();
     let valid = false;
     if (envPass) {
-      valid = passcode === envPass;
+      valid = timingSafeStringEqual(passcode, envPass);
     } else if (settings.adminPasscodeHash) {
       valid = verifyPassword(passcode, settings.adminPasscodeHash);
     }
     if (!valid) {
+      await db.insert(fraudEvents).values({
+        eventType: "failed_admin_passcode_attempt",
+        severity: "medium",
+        details: `Invalid Owner/Admin passcode attempt from IP ${req.ip || "unknown"}`
+      });
       return res.status(401).json({ error: "Invalid Owner/Admin passcode." });
     }
-    const existingAdmins = await db.select().from(users).where(eq2(users.role, "admin")).limit(1);
+    const existingAdmins = await db.select().from(users).where(eq3(users.role, "admin")).limit(1);
     let adminUser = existingAdmins[0];
     if (!adminUser) {
-      const [u] = await db.insert(users).values({
-        uid: `adm_${generateShortCode("DBX").toLowerCase()}`,
-        email: OWNER_ADMIN_EMAIL,
-        name: "DesireBoxx Owner",
-        role: "admin",
-        emailVerified: true,
-        kycStatus: "verified",
-        referralCode: generateShortCode("ADM")
-      }).returning();
-      adminUser = u;
+      const ownerMatch = await db.select().from(users).where(eq3(users.email, OWNER_ADMIN_EMAIL.toLowerCase())).limit(1);
+      if (ownerMatch.length > 0) {
+        const [promoted] = await db.update(users).set({ role: "admin", emailVerified: true, kycStatus: "verified" }).where(eq3(users.id, ownerMatch[0].id)).returning();
+        adminUser = promoted;
+      } else {
+        const [u] = await db.insert(users).values({
+          uid: `adm_${generateShortCode("DBX").toLowerCase()}`,
+          email: OWNER_ADMIN_EMAIL,
+          name: "DesireBoxx Owner",
+          role: "admin",
+          emailVerified: true,
+          kycStatus: "verified",
+          referralCode: generateShortCode("ADM")
+        }).returning();
+        adminUser = u;
+      }
+    }
+    if (adminUser.isSuspended) {
+      return res.status(403).json({ error: "This admin account is suspended." });
     }
     const token = signSessionToken(adminUser.uid, adminUser.email);
     res.json({ token, user: sanitizeUser(adminUser) });
   } catch (err) {
     console.error("Admin login failed:", err);
     res.status(500).json({ error: "Admin login failed." });
+  }
+});
+app.post("/api/admin/passcode", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    if (process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0) {
+      return res.status(403).json({
+        error: "Admin passcode is managed via the ADMIN_PASSCODE environment secret and cannot be overwritten from the UI."
+      });
+    }
+    const schema = z.object({
+      currentPasscode: z.string().optional(),
+      newPasscode: z.string().min(8, "New admin passcode must be at least 8 characters.").max(128)
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid passcode request." });
+    }
+    const settings = await getSettingsRow();
+    if (settings.adminPasscodeHash) {
+      if (!parsed.data.currentPasscode || !verifyPassword(parsed.data.currentPasscode, settings.adminPasscodeHash)) {
+        return res.status(401).json({ error: "Current admin passcode is incorrect." });
+      }
+    }
+    const nextHash = hashPassword(parsed.data.newPasscode);
+    await db.update(platformSettings).set({ adminPasscodeHash: nextHash, updatedAt: /* @__PURE__ */ new Date() }).where(eq3(platformSettings.id, settings.id));
+    await db.update(users).set({ passwordHash: nextHash }).where(eq3(users.id, req.dbUser.id));
+    res.json({ ok: true, message: "Owner/Admin passcode updated securely." });
+  } catch (err) {
+    console.error("Admin passcode rotation failed:", err);
+    res.status(500).json({ error: "Unable to update admin passcode." });
   }
 });
 app.get("/api/categories", async (_req, res) => {
@@ -1655,7 +2243,7 @@ app.get("/api/categories", async (_req, res) => {
     const prodCounts = await db.select({
       categoryId: products.categoryId,
       count: sql`count(*)::int`
-    }).from(products).where(eq2(products.status, "approved")).groupBy(products.categoryId);
+    }).from(products).where(eq3(products.status, "approved")).groupBy(products.categoryId);
     const countMap = new Map(prodCounts.map((r) => [r.categoryId, r.count]));
     res.json(
       catRows.map((c) => ({
@@ -1711,7 +2299,7 @@ app.get("/api/products", async (req, res) => {
       categoryName: categories.name,
       categorySlug: categories.slug,
       groupName: categories.groupName
-    }).from(products).innerJoin(users, eq2(products.sellerId, users.id)).innerJoin(categories, eq2(products.categoryId, categories.id)).where(eq2(products.status, "approved"));
+    }).from(products).innerJoin(users, eq3(products.sellerId, users.id)).innerJoin(categories, eq3(products.categoryId, categories.id)).where(eq3(products.status, "approved"));
     let filtered = rows.filter((p) => {
       if (q) {
         const hay = `${p.title} ${p.summary} ${p.categoryName} ${p.groupName} ${p.compatibility}`.toLowerCase();
@@ -1775,7 +2363,7 @@ app.get("/api/products/:slug", async (req, res) => {
       categoryName: categories.name,
       categorySlug: categories.slug,
       groupName: categories.groupName
-    }).from(products).innerJoin(users, eq2(products.sellerId, users.id)).innerJoin(categories, eq2(products.categoryId, categories.id)).where(eq2(products.slug, slug)).limit(1);
+    }).from(products).innerJoin(users, eq3(products.sellerId, users.id)).innerJoin(categories, eq3(products.categoryId, categories.id)).where(eq3(products.slug, slug)).limit(1);
     if (rows.length === 0) {
       return res.status(404).json({ error: "Product not found." });
     }
@@ -1787,7 +2375,7 @@ app.get("/api/products/:slug", async (req, res) => {
       createdAt: reviews.createdAt,
       buyerName: users.name,
       buyerCountry: users.country
-    }).from(reviews).innerJoin(users, eq2(reviews.buyerId, users.id)).where(eq2(reviews.productId, product.id)).orderBy(desc(reviews.createdAt));
+    }).from(reviews).innerJoin(users, eq3(reviews.buyerId, users.id)).where(eq3(reviews.productId, product.id)).orderBy(desc(reviews.createdAt));
     const related = await db.select({
       id: products.id,
       title: products.title,
@@ -1799,7 +2387,7 @@ app.get("/api/products/:slug", async (req, res) => {
       isDemo: products.isDemo,
       categoryName: categories.name,
       categorySlug: categories.slug
-    }).from(products).innerJoin(categories, eq2(products.categoryId, categories.id)).where(and(eq2(products.status, "approved"), ne(products.id, product.id))).limit(4);
+    }).from(products).innerJoin(categories, eq3(products.categoryId, categories.id)).where(and(eq3(products.status, "approved"), ne(products.id, product.id))).limit(4);
     res.json({ product, reviews: productReviews, related });
   } catch (err) {
     console.error("Product detail failed:", err);
@@ -1836,7 +2424,7 @@ app.get("/api/seller/overview", requireAuth, requireSeller, async (req, res) => 
       ratingAvg: products.ratingAvg,
       reviewCount: products.reviewCount,
       createdAt: products.createdAt
-    }).from(products).innerJoin(categories, eq2(products.categoryId, categories.id)).where(eq2(products.sellerId, sellerId)).orderBy(desc(products.createdAt));
+    }).from(products).innerJoin(categories, eq3(products.categoryId, categories.id)).where(eq3(products.sellerId, sellerId)).orderBy(desc(products.createdAt));
     const myOrders = await db.select({
       id: orders.id,
       orderNumber: orders.orderNumber,
@@ -1850,17 +2438,17 @@ app.get("/api/seller/overview", requireAuth, requireSeller, async (req, res) => 
       sellerNetEarningsUsd: orders.sellerNetEarningsUsd,
       paymentStatus: orders.paymentStatus,
       createdAt: orders.createdAt
-    }).from(orders).innerJoin(products, eq2(orders.productId, products.id)).where(eq2(orders.sellerId, sellerId)).orderBy(desc(orders.createdAt));
+    }).from(orders).innerJoin(products, eq3(orders.productId, products.id)).where(eq3(orders.sellerId, sellerId)).orderBy(desc(orders.createdAt));
     const completedOrders = myOrders.filter((o) => o.paymentStatus === "completed");
     const totalGrossSalesUsd = completedOrders.reduce((s, o) => s + o.grossAmountUsd, 0);
     const totalCommissionPaidUsd = completedOrders.reduce((s, o) => s + o.platformCommissionUsd, 0);
     const totalGatewayFeesUsd = completedOrders.reduce((s, o) => s + o.gatewayFeeUsd, 0);
     const totalNetEarningsUsd = completedOrders.reduce((s, o) => s + o.sellerNetEarningsUsd, 0);
-    const myWithdrawals = await db.select().from(withdrawals).where(eq2(withdrawals.sellerId, sellerId)).orderBy(desc(withdrawals.createdAt));
+    const myWithdrawals = await db.select().from(withdrawals).where(eq3(withdrawals.sellerId, sellerId)).orderBy(desc(withdrawals.createdAt));
     const reservedWithdrawalsUsd = myWithdrawals.filter((w) => w.status === "pending" || w.status === "approved" || w.status === "completed").reduce((s, w) => s + w.amountUsd, 0);
     const pendingWithdrawalBalanceUsd = myWithdrawals.filter((w) => w.status === "pending" || w.status === "approved").reduce((s, w) => s + w.amountUsd, 0);
     const availableBalanceUsd = Math.max(0, Math.round((totalNetEarningsUsd - reservedWithdrawalsUsd) * 100) / 100);
-    const myCoupons = await db.select().from(coupons).where(eq2(coupons.sellerId, sellerId)).orderBy(desc(coupons.createdAt));
+    const myCoupons = await db.select().from(coupons).where(eq3(coupons.sellerId, sellerId)).orderBy(desc(coupons.createdAt));
     const myReviews = await db.select({
       id: reviews.id,
       rating: reviews.rating,
@@ -1868,8 +2456,8 @@ app.get("/api/seller/overview", requireAuth, requireSeller, async (req, res) => 
       createdAt: reviews.createdAt,
       productTitle: products.title,
       buyerName: users.name
-    }).from(reviews).innerJoin(products, eq2(reviews.productId, products.id)).innerJoin(users, eq2(reviews.buyerId, users.id)).where(eq2(products.sellerId, sellerId)).orderBy(desc(reviews.createdAt));
-    const myTickets = await db.select().from(supportTickets).where(eq2(supportTickets.userId, sellerId)).orderBy(desc(supportTickets.createdAt));
+    }).from(reviews).innerJoin(products, eq3(reviews.productId, products.id)).innerJoin(users, eq3(reviews.buyerId, users.id)).where(eq3(products.sellerId, sellerId)).orderBy(desc(reviews.createdAt));
+    const myTickets = await db.select().from(supportTickets).where(eq3(supportTickets.userId, sellerId)).orderBy(desc(supportTickets.createdAt));
     res.json({
       metrics: {
         totalProducts: myProducts.length,
@@ -1955,7 +2543,7 @@ app.post("/api/seller/products", requireAuth, requireSeller, async (req, res) =>
 app.patch("/api/seller/products/:id", requireAuth, requireSeller, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const existing = await db.select().from(products).where(eq2(products.id, id)).limit(1);
+    const existing = await db.select().from(products).where(eq3(products.id, id)).limit(1);
     if (existing.length === 0) return res.status(404).json({ error: "Product not found." });
     if (existing[0].sellerId !== req.dbUser.id && req.dbUser.role !== "admin") {
       return res.status(403).json({ error: "You can only edit your own products." });
@@ -1981,7 +2569,7 @@ app.patch("/api/seller/products/:id", requireAuth, requireSeller, async (req, re
     if (parsed.data.assetContent !== void 0) updateValues.assetPayload = parsed.data.assetContent;
     if (parsed.data.isFlashSale !== void 0) updateValues.isFlashSale = parsed.data.isFlashSale;
     if (parsed.data.isBundle !== void 0) updateValues.isBundle = parsed.data.isBundle;
-    const [updated] = await db.update(products).set(updateValues).where(eq2(products.id, id)).returning();
+    const [updated] = await db.update(products).set(updateValues).where(eq3(products.id, id)).returning();
     res.json(updated);
   } catch (err) {
     console.error("Update product failed:", err);
@@ -2025,9 +2613,9 @@ app.post("/api/seller/withdrawals", requireAuth, requireSeller, async (req, res)
     }
     const sellerId = req.dbUser.id;
     const settings = await getSettingsRow();
-    const completedOrders = await db.select().from(orders).where(and(eq2(orders.sellerId, sellerId), eq2(orders.paymentStatus, "completed")));
+    const completedOrders = await db.select().from(orders).where(and(eq3(orders.sellerId, sellerId), eq3(orders.paymentStatus, "completed")));
     const totalEarned = completedOrders.reduce((s, o) => s + o.sellerNetEarningsUsd, 0);
-    const existingWithdrawals = await db.select().from(withdrawals).where(eq2(withdrawals.sellerId, sellerId));
+    const existingWithdrawals = await db.select().from(withdrawals).where(eq3(withdrawals.sellerId, sellerId));
     const reserved = existingWithdrawals.filter((w) => w.status !== "rejected").reduce((s, w) => s + w.amountUsd, 0);
     const availableBalanceUsd = Math.max(0, Math.round((totalEarned - reserved) * 100) / 100);
     const check = validateWithdrawalRequest({
@@ -2085,7 +2673,7 @@ app.get("/api/buyer/overview", requireAuth, async (req, res) => {
       licenseKey: orders.licenseKey,
       watermarkId: orders.watermarkId,
       createdAt: orders.createdAt
-    }).from(orders).innerJoin(products, eq2(orders.productId, products.id)).innerJoin(users, eq2(orders.sellerId, users.id)).where(eq2(orders.buyerId, buyerId)).orderBy(desc(orders.createdAt));
+    }).from(orders).innerJoin(products, eq3(orders.productId, products.id)).innerJoin(users, eq3(orders.sellerId, users.id)).where(eq3(orders.buyerId, buyerId)).orderBy(desc(orders.createdAt));
     const wishlistRows = await db.select({
       wishlistId: wishlists.id,
       productId: products.id,
@@ -2096,10 +2684,10 @@ app.get("/api/buyer/overview", requireAuth, async (req, res) => {
       discountPercent: products.discountPercent,
       imageUrl: products.imageUrl,
       categoryName: categories.name
-    }).from(wishlists).innerJoin(products, eq2(wishlists.productId, products.id)).innerJoin(categories, eq2(products.categoryId, categories.id)).where(eq2(wishlists.userId, buyerId));
-    const myDisputes = await db.select().from(refundDisputes).where(eq2(refundDisputes.buyerId, buyerId)).orderBy(desc(refundDisputes.createdAt));
-    const myTickets = await db.select().from(supportTickets).where(eq2(supportTickets.userId, buyerId)).orderBy(desc(supportTickets.createdAt));
-    const myNotifications = await db.select().from(notifications).where(eq2(notifications.userId, buyerId)).orderBy(desc(notifications.createdAt)).limit(20);
+    }).from(wishlists).innerJoin(products, eq3(wishlists.productId, products.id)).innerJoin(categories, eq3(products.categoryId, categories.id)).where(eq3(wishlists.userId, buyerId));
+    const myDisputes = await db.select().from(refundDisputes).where(eq3(refundDisputes.buyerId, buyerId)).orderBy(desc(refundDisputes.createdAt));
+    const myTickets = await db.select().from(supportTickets).where(eq3(supportTickets.userId, buyerId)).orderBy(desc(supportTickets.createdAt));
+    const myNotifications = await db.select().from(notifications).where(eq3(notifications.userId, buyerId)).orderBy(desc(notifications.createdAt)).limit(20);
     res.json({
       orders: myOrders,
       wishlist: wishlistRows,
@@ -2116,9 +2704,9 @@ app.post("/api/buyer/wishlist", requireAuth, async (req, res) => {
   try {
     const productId = Number(req.body?.productId);
     if (!productId) return res.status(400).json({ error: "Product ID required." });
-    const existing = await db.select().from(wishlists).where(and(eq2(wishlists.userId, req.dbUser.id), eq2(wishlists.productId, productId))).limit(1);
+    const existing = await db.select().from(wishlists).where(and(eq3(wishlists.userId, req.dbUser.id), eq3(wishlists.productId, productId))).limit(1);
     if (existing.length > 0) {
-      await db.delete(wishlists).where(eq2(wishlists.id, existing[0].id));
+      await db.delete(wishlists).where(eq3(wishlists.id, existing[0].id));
       return res.json({ saved: false });
     }
     await db.insert(wishlists).values({ userId: req.dbUser.id, productId });
@@ -2144,7 +2732,7 @@ app.post("/api/checkout/preview", async (req, res) => {
     let validCouponCode = null;
     if (parsed.data.couponCode?.trim()) {
       const code = parsed.data.couponCode.trim().toUpperCase();
-      const found = await db.select().from(coupons).where(eq2(coupons.code, code)).limit(1);
+      const found = await db.select().from(coupons).where(eq3(coupons.code, code)).limit(1);
       if (found.length > 0 && found[0].isActive && found[0].usedCount < found[0].maxUses) {
         couponDiscountPercent = found[0].discountPercent;
         validCouponCode = found[0].code;
@@ -2152,9 +2740,9 @@ app.post("/api/checkout/preview", async (req, res) => {
     }
     const items = [];
     for (const pid of parsed.data.productIds) {
-      const [prod] = await db.select().from(products).where(eq2(products.id, pid)).limit(1);
+      const [prod] = await db.select().from(products).where(eq3(products.id, pid)).limit(1);
       if (!prod) continue;
-      const [{ value: priorSales }] = await db.select({ value: sql`count(*)::int` }).from(orders).where(and(eq2(orders.sellerId, prod.sellerId), eq2(orders.paymentStatus, "completed")));
+      const [{ value: priorSales }] = await db.select({ value: sql`count(*)::int` }).from(orders).where(and(eq3(orders.sellerId, prod.sellerId), eq3(orders.paymentStatus, "completed")));
       const breakdown = calculateTransactionBreakdown({
         priceUsd: prod.priceUsd,
         discountPercent: prod.discountPercent,
@@ -2209,7 +2797,7 @@ app.post("/api/checkout/create", requireAuth, async (req, res) => {
     let couponDiscountPercent = 0;
     let couponRow = null;
     if (parsed.data.couponCode?.trim()) {
-      const found = await db.select().from(coupons).where(eq2(coupons.code, parsed.data.couponCode.trim().toUpperCase())).limit(1);
+      const found = await db.select().from(coupons).where(eq3(coupons.code, parsed.data.couponCode.trim().toUpperCase())).limit(1);
       if (found.length > 0 && found[0].isActive && found[0].usedCount < found[0].maxUses) {
         couponDiscountPercent = found[0].discountPercent;
         couponRow = found[0];
@@ -2217,12 +2805,12 @@ app.post("/api/checkout/create", requireAuth, async (req, res) => {
     }
     const createdOrders = [];
     for (const pid of parsed.data.productIds) {
-      const [prod] = await db.select().from(products).where(eq2(products.id, pid)).limit(1);
+      const [prod] = await db.select().from(products).where(eq3(products.id, pid)).limit(1);
       if (!prod) continue;
       if (prod.sellerId === req.dbUser.id) {
         return res.status(400).json({ error: `You cannot purchase your own product (${prod.title}).` });
       }
-      const [{ value: priorSales }] = await db.select({ value: sql`count(*)::int` }).from(orders).where(and(eq2(orders.sellerId, prod.sellerId), eq2(orders.paymentStatus, "completed")));
+      const [{ value: priorSales }] = await db.select({ value: sql`count(*)::int` }).from(orders).where(and(eq3(orders.sellerId, prod.sellerId), eq3(orders.paymentStatus, "completed")));
       const breakdown = calculateTransactionBreakdown({
         priceUsd: prod.priceUsd,
         discountPercent: prod.discountPercent,
@@ -2271,7 +2859,7 @@ app.post("/api/checkout/create", requireAuth, async (req, res) => {
       createdOrders.push({ order, gatewayPayload });
     }
     if (couponRow) {
-      await db.update(coupons).set({ usedCount: couponRow.usedCount + 1 }).where(eq2(coupons.id, couponRow.id));
+      await db.update(coupons).set({ usedCount: couponRow.usedCount + 1 }).where(eq3(coupons.id, couponRow.id));
     }
     await db.insert(notifications).values({
       userId: req.dbUser.id,
@@ -2297,7 +2885,7 @@ app.post("/api/checkout/verify", requireAuth, async (req, res) => {
     if (!parsed.success) {
       return res.status(400).json({ error: "Invalid verification payload." });
     }
-    const [order] = await db.select().from(orders).where(eq2(orders.id, parsed.data.orderId)).limit(1);
+    const [order] = await db.select().from(orders).where(eq3(orders.id, parsed.data.orderId)).limit(1);
     if (!order) return res.status(404).json({ error: "Order not found." });
     if (order.buyerId !== req.dbUser.id && req.dbUser.role !== "admin") {
       return res.status(403).json({ error: "Unauthorized order verification." });
@@ -2344,14 +2932,14 @@ app.post("/api/checkout/verify", requireAuth, async (req, res) => {
 });
 async function settleOrderCommissionAtomically(orderId) {
   return await db.transaction(async (tx) => {
-    const [locked] = await tx.select().from(orders).where(eq2(orders.id, orderId)).limit(1);
+    const [locked] = await tx.select().from(orders).where(eq3(orders.id, orderId)).limit(1);
     if (!locked) throw new Error("Order not found.");
     if (locked.commissionDeducted || locked.paymentStatus === "completed") {
       return locked;
     }
     const settingsRows = await tx.select().from(platformSettings).limit(1);
     const settings = settingsRows[0];
-    const [{ value: priorCompleted }] = await tx.select({ value: sql`count(*)::int` }).from(orders).where(and(eq2(orders.sellerId, locked.sellerId), eq2(orders.paymentStatus, "completed")));
+    const [{ value: priorCompleted }] = await tx.select({ value: sql`count(*)::int` }).from(orders).where(and(eq3(orders.sellerId, locked.sellerId), eq3(orders.paymentStatus, "completed")));
     const isFirstSale = priorCompleted === 0;
     const rate = isFirstSale ? settings?.firstSaleCommissionRate ?? 2.9 : settings?.standardCommissionRate ?? 5.4;
     const commissionUsd = Math.round((locked.grossAmountUsd * (rate / 100) + Number.EPSILON) * 100) / 100;
@@ -2366,8 +2954,8 @@ async function settleOrderCommissionAtomically(orderId) {
       sellerNetEarningsUsd: sellerNetUsd,
       commissionDeducted: true,
       paymentStatus: "completed"
-    }).where(eq2(orders.id, locked.id)).returning();
-    await tx.update(products).set({ salesCount: sql`${products.salesCount} + 1` }).where(eq2(products.id, locked.productId));
+    }).where(eq3(orders.id, locked.id)).returning();
+    await tx.update(products).set({ salesCount: sql`${products.salesCount} + 1` }).where(eq3(products.id, locked.productId));
     await tx.insert(notifications).values([
       {
         userId: locked.buyerId,
@@ -2386,7 +2974,7 @@ async function settleOrderCommissionAtomically(orderId) {
 app.get("/api/orders/:id/download", requireAuth, async (req, res) => {
   try {
     const orderId = Number(req.params.id);
-    const [order] = await db.select().from(orders).where(eq2(orders.id, orderId)).limit(1);
+    const [order] = await db.select().from(orders).where(eq3(orders.id, orderId)).limit(1);
     if (!order) return res.status(404).json({ error: "Order not found." });
     if (order.buyerId !== req.dbUser.id && req.dbUser.role !== "admin") {
       return res.status(403).json({ error: "Purchase verification failed: you do not own this order." });
@@ -2394,9 +2982,9 @@ app.get("/api/orders/:id/download", requireAuth, async (req, res) => {
     if (order.paymentStatus !== "completed") {
       return res.status(403).json({ error: "Payment must be verified before downloading this digital asset." });
     }
-    const [prod] = await db.select().from(products).where(eq2(products.id, order.productId)).limit(1);
+    const [prod] = await db.select().from(products).where(eq3(products.id, order.productId)).limit(1);
     if (!prod) return res.status(404).json({ error: "Product asset missing." });
-    await db.update(products).set({ downloadCount: sql`${products.downloadCount} + 1` }).where(eq2(products.id, prod.id));
+    await db.update(products).set({ downloadCount: sql`${products.downloadCount} + 1` }).where(eq3(products.id, prod.id));
     const bundle = {
       marketplace: "DesireBoxx Global Digital Marketplace",
       orderNumber: order.orderNumber,
@@ -2427,11 +3015,11 @@ app.post("/api/orders/:id/review", requireAuth, async (req, res) => {
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Valid rating (1-5) and comment required." });
-    const [order] = await db.select().from(orders).where(eq2(orders.id, orderId)).limit(1);
+    const [order] = await db.select().from(orders).where(eq3(orders.id, orderId)).limit(1);
     if (!order || order.buyerId !== req.dbUser.id || order.paymentStatus !== "completed") {
       return res.status(403).json({ error: "Only verified buyers of completed orders can submit reviews." });
     }
-    const existing = await db.select().from(reviews).where(eq2(reviews.orderId, orderId)).limit(1);
+    const existing = await db.select().from(reviews).where(eq3(reviews.orderId, orderId)).limit(1);
     if (existing.length > 0) {
       return res.status(400).json({ error: "You have already reviewed this order." });
     }
@@ -2442,12 +3030,12 @@ app.post("/api/orders/:id/review", requireAuth, async (req, res) => {
       rating: parsed.data.rating,
       comment: parsed.data.comment.trim()
     }).returning();
-    const allRevs = await db.select().from(reviews).where(eq2(reviews.productId, order.productId));
+    const allRevs = await db.select().from(reviews).where(eq3(reviews.productId, order.productId));
     const avg = allRevs.reduce((s, r) => s + r.rating, 0) / allRevs.length;
     await db.update(products).set({
       ratingAvg: Math.round(avg * 10) / 10,
       reviewCount: allRevs.length
-    }).where(eq2(products.id, order.productId));
+    }).where(eq3(products.id, order.productId));
     res.status(201).json(created);
   } catch (err) {
     console.error("Review submit failed:", err);
@@ -2459,7 +3047,7 @@ app.post("/api/orders/:id/dispute", requireAuth, async (req, res) => {
     const orderId = Number(req.params.id);
     const reason = String(req.body?.reason || "").trim();
     if (reason.length < 8) return res.status(400).json({ error: "Please describe the refund reason (min 8 chars)." });
-    const [order] = await db.select().from(orders).where(eq2(orders.id, orderId)).limit(1);
+    const [order] = await db.select().from(orders).where(eq3(orders.id, orderId)).limit(1);
     if (!order || order.buyerId !== req.dbUser.id) {
       return res.status(403).json({ error: "Order not found for your account." });
     }
@@ -2493,7 +3081,7 @@ app.post("/api/support/tickets", requireAuth, async (req, res) => {
 });
 app.post("/api/notifications/read", requireAuth, async (req, res) => {
   try {
-    await db.update(notifications).set({ isRead: true }).where(eq2(notifications.userId, req.dbUser.id));
+    await db.update(notifications).set({ isRead: true }).where(eq3(notifications.userId, req.dbUser.id));
     res.json({ ok: true });
   } catch (err) {
     console.error("Read notifications failed:", err);
@@ -2516,7 +3104,7 @@ app.get("/api/admin/overview", requireAuth, requireAdmin, async (_req, res) => {
       sellerName: users.name,
       categoryName: categories.name,
       createdAt: products.createdAt
-    }).from(products).innerJoin(users, eq2(products.sellerId, users.id)).innerJoin(categories, eq2(products.categoryId, categories.id)).orderBy(desc(products.createdAt));
+    }).from(products).innerJoin(users, eq3(products.sellerId, users.id)).innerJoin(categories, eq3(products.categoryId, categories.id)).orderBy(desc(products.createdAt));
     const allOrders = await db.select({
       id: orders.id,
       orderNumber: orders.orderNumber,
@@ -2534,7 +3122,7 @@ app.get("/api/admin/overview", requireAuth, requireAdmin, async (_req, res) => {
       commissionDeducted: orders.commissionDeducted,
       paymentStatus: orders.paymentStatus,
       createdAt: orders.createdAt
-    }).from(orders).innerJoin(products, eq2(orders.productId, products.id)).innerJoin(users, eq2(orders.buyerId, users.id)).orderBy(desc(orders.createdAt));
+    }).from(orders).innerJoin(products, eq3(orders.productId, products.id)).innerJoin(users, eq3(orders.buyerId, users.id)).orderBy(desc(orders.createdAt));
     const allWithdrawals = await db.select({
       id: withdrawals.id,
       sellerId: withdrawals.sellerId,
@@ -2547,7 +3135,7 @@ app.get("/api/admin/overview", requireAuth, requireAdmin, async (_req, res) => {
       status: withdrawals.status,
       adminNotes: withdrawals.adminNotes,
       createdAt: withdrawals.createdAt
-    }).from(withdrawals).innerJoin(users, eq2(withdrawals.sellerId, users.id)).orderBy(desc(withdrawals.createdAt));
+    }).from(withdrawals).innerJoin(users, eq3(withdrawals.sellerId, users.id)).orderBy(desc(withdrawals.createdAt));
     const allDisputes = await db.select().from(refundDisputes).orderBy(desc(refundDisputes.createdAt));
     const allTickets = await db.select().from(supportTickets).orderBy(desc(supportTickets.createdAt));
     const allFraud = await db.select().from(fraudEvents).orderBy(desc(fraudEvents.createdAt));
@@ -2604,7 +3192,7 @@ app.patch("/api/admin/settings", requireAuth, requireAdmin, async (req, res) => 
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Invalid settings values." });
     const current = await getSettingsRow();
-    const [updated] = await db.update(platformSettings).set({ ...parsed.data, updatedAt: /* @__PURE__ */ new Date() }).where(eq2(platformSettings.id, current.id)).returning();
+    const [updated] = await db.update(platformSettings).set({ ...parsed.data, updatedAt: /* @__PURE__ */ new Date() }).where(eq3(platformSettings.id, current.id)).returning();
     res.json(updated);
   } catch (err) {
     console.error("Admin settings update failed:", err);
@@ -2616,7 +3204,7 @@ app.post("/api/admin/orders/:id/verify", requireAuth, requireAdmin, async (req, 
     const orderId = Number(req.params.id);
     const action = req.body?.action === "fail" ? "fail" : "complete";
     if (action === "fail") {
-      const [updated] = await db.update(orders).set({ paymentStatus: "failed" }).where(eq2(orders.id, orderId)).returning();
+      const [updated] = await db.update(orders).set({ paymentStatus: "failed" }).where(eq3(orders.id, orderId)).returning();
       return res.json({ order: updated });
     }
     const settled = await settleOrderCommissionAtomically(orderId);
@@ -2632,14 +3220,14 @@ app.post("/api/admin/withdrawals/:id/process", requireAuth, requireAdmin, async 
     const status = req.body?.status === "rejected" ? "rejected" : "completed";
     const adminNotes = String(req.body?.adminNotes || "").trim();
     const transactionRef = String(req.body?.transactionRef || "").trim();
-    const [existing] = await db.select().from(withdrawals).where(eq2(withdrawals.id, id)).limit(1);
+    const [existing] = await db.select().from(withdrawals).where(eq3(withdrawals.id, id)).limit(1);
     if (!existing) return res.status(404).json({ error: "Withdrawal not found." });
     const [updated] = await db.update(withdrawals).set({
       status,
       adminNotes: adminNotes || (status === "completed" ? "Approved and disbursed by admin" : "Rejected by admin"),
       transactionRef: transactionRef || existing.transactionRef,
       processedAt: /* @__PURE__ */ new Date()
-    }).where(eq2(withdrawals.id, id)).returning();
+    }).where(eq3(withdrawals.id, id)).returning();
     await db.insert(notifications).values({
       userId: existing.sellerId,
       title: status === "completed" ? "Withdrawal Disbursed" : "Withdrawal Rejected",
@@ -2661,7 +3249,7 @@ app.patch("/api/admin/users/:id", requireAuth, requireAdmin, async (req, res) =>
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Invalid user update." });
-    const [updated] = await db.update(users).set(parsed.data).where(eq2(users.id, id)).returning();
+    const [updated] = await db.update(users).set(parsed.data).where(eq3(users.id, id)).returning();
     if (!updated) return res.status(404).json({ error: "User not found." });
     if (parsed.data.kycStatus) {
       await db.insert(notifications).values({
@@ -2685,7 +3273,7 @@ app.patch("/api/admin/products/:id", requireAuth, requireAdmin, async (req, res)
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Invalid product moderation update." });
-    const [updated] = await db.update(products).set(parsed.data).where(eq2(products.id, id)).returning();
+    const [updated] = await db.update(products).set(parsed.data).where(eq3(products.id, id)).returning();
     res.json(updated);
   } catch (err) {
     console.error("Admin product update failed:", err);
@@ -2697,9 +3285,9 @@ app.patch("/api/admin/disputes/:id", requireAuth, requireAdmin, async (req, res)
     const id = Number(req.params.id);
     const status = req.body?.status === "approved" ? "approved" : "rejected";
     const resolutionNotes = String(req.body?.resolutionNotes || "").trim();
-    const [updated] = await db.update(refundDisputes).set({ status, resolutionNotes }).where(eq2(refundDisputes.id, id)).returning();
+    const [updated] = await db.update(refundDisputes).set({ status, resolutionNotes }).where(eq3(refundDisputes.id, id)).returning();
     if (updated && status === "approved") {
-      await db.update(orders).set({ paymentStatus: "refunded" }).where(eq2(orders.id, updated.orderId));
+      await db.update(orders).set({ paymentStatus: "refunded" }).where(eq3(orders.id, updated.orderId));
     }
     res.json(updated);
   } catch (err) {
@@ -2711,7 +3299,7 @@ app.patch("/api/admin/tickets/:id", requireAuth, requireAdmin, async (req, res) 
   try {
     const id = Number(req.params.id);
     const reply = String(req.body?.reply || "").trim();
-    const [updated] = await db.update(supportTickets).set({ reply, status: "resolved" }).where(eq2(supportTickets.id, id)).returning();
+    const [updated] = await db.update(supportTickets).set({ reply, status: "resolved" }).where(eq3(supportTickets.id, id)).returning();
     res.json(updated);
   } catch (err) {
     console.error("Ticket resolve failed:", err);
@@ -2721,7 +3309,7 @@ app.patch("/api/admin/tickets/:id", requireAuth, requireAdmin, async (req, res) 
 app.patch("/api/admin/fraud/:id", requireAuth, requireAdmin, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const [updated] = await db.update(fraudEvents).set({ resolved: true }).where(eq2(fraudEvents.id, id)).returning();
+    const [updated] = await db.update(fraudEvents).set({ resolved: true }).where(eq3(fraudEvents.id, id)).returning();
     res.json(updated);
   } catch (err) {
     console.error("Fraud resolve failed:", err);
@@ -2814,7 +3402,7 @@ app.post("/api/ai/recommend", async (req, res) => {
       summary: products.summary,
       priceUsd: products.priceUsd,
       categoryName: categories.name
-    }).from(products).innerJoin(categories, eq2(products.categoryId, categories.id)).where(eq2(products.status, "approved")).limit(30);
+    }).from(products).innerJoin(categories, eq3(products.categoryId, categories.id)).where(eq3(products.status, "approved")).limit(30);
     const response = await ai.models.generateContent({
       model: "gemini-4-hydrogen",
       contents: `User goal: "${goal}"
@@ -2903,12 +3491,15 @@ app.post("/api/ad/voiceover", async (req, res) => {
     res.status(503).json({ error: err?.message || "Unable to generate voiceover." });
   }
 });
+app.get("/health", (_req, res) => {
+  res.status(200).send("OK");
+});
 async function startServer() {
   const PORT = Number(process.env.PORT || 3e3);
   if (process.env.NODE_ENV === "production") {
     const distPath = path.resolve(__dirname, "dist");
     app.use(express.static(distPath));
-    app.get("*", (_req, res) => {
+    app.get(/.*/, (_req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });
   } else {
